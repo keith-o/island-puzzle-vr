@@ -45,4 +45,21 @@ describe('a puzzle that stands free', () => {
     pl.step(30);
     expect(p.state).toBe('held');
   });
+
+  it('hands back any piece that falls down behind it, where nobody can reach', () => {
+    const pl = fresh(4, {}, level), { g } = pl;
+    // The rest are in, so there's a whole puzzle to lean on.
+    const p = g.pieces[1];
+    for (const o of g.pieces) if (o !== p) (g as unknown as { seat(p: unknown): void }).seat(o);
+    for (const x of [-0.5, 0.4])
+      for (const tilt of [0, 0.1, 0.25]) {
+        // Upright on its edge, right up against the back.
+        p.body.setTranslation({ x, y: 0.45, z: -1.31 }, true);
+        p.body.setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0)), true);
+        p.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        pl.step(72 * 4);
+        expect(p.pos.y, `left at ${p.pos.toArray().map((v) => v.toFixed(2))}`).toBeGreaterThan(level.table.top);
+      }
+  });
 });

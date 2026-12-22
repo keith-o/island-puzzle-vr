@@ -433,7 +433,9 @@ export class Puzzle {
   private carry(p: Piece, dt: number) {
     const pos = new THREE.Vector3(), quat = new THREE.Quaternion();
     this.wanted(p, pos, quat);
-    p.stuck = pos.distanceTo(p.pos) > FEEL.tear ? p.stuck + dt : 0;
+    // Left behind by a quick sweep of the arm but flying after it isn't stuck: only something in the way is.
+    const flying = v1.copy(p.body.linvel()).length() > FEEL.maxSpeed / 2;
+    p.stuck = pos.distanceTo(p.pos) > FEEL.tear && !flying ? p.stuck + dt : 0;
     if (p.stuck > 0.3) {
       while (p.holds.length) this.letGo(p, p.holds[0]);
       return;
@@ -594,7 +596,8 @@ export class Puzzle {
   /** Thrown or dropped off the platform (or out of a seated player's reach), a piece is handed back up to its table. */
   private fetchBack(p: Piece, dt: number) {
     const off = p.pos.y < -0.2 || Math.abs(p.pos.x) > this.level.deck + 0.3 || p.pos.z > DECK.front + 0.3 || p.pos.z < DECK.back - 0.3;
-    const behind = p.pos.z < FRAME.front - T - 0.1;
+    // Down the back of it, where nobody can reach. With no backboard, one can come to rest leaning right against it.
+    const behind = p.pos.z < FRAME.front - T - (this.level.free ? 0 : 0.1);
     const onDeck = (this.returnFromDeck || this.tipped < 4) && p.pos.y < 0.4 && p.pos.z > FRAME.front;
     p.lostFor = off || behind || onDeck ? p.lostFor + dt : 0;
     if (p.lostFor > (this.tipped < 4 ? 0.25 : onDeck ? 3 : 1.2)) {

@@ -58,10 +58,10 @@ export const LEVELS: readonly Level[] = [
     deck: 2.85, timer: 1.81, notice: { x: -2.1, yaw: 0.85 },
   },
   {
-    id: 'leap-36', name: 'Puzzle 3',
+    id: 'breach-36', name: 'Puzzle 3',
     about: 'Thirty-six pieces, no two alike, and no frame: just a cradle to build up from.',
     count: 36, size: WHALE_SIZE, cell: 0.28, free: { outline: LEAP, cradle: CRADLE }, sill: 0.24,
-    cut: () => cutShape(LEAP, 36, 20, FOOT)!,
+    cut: () => cutShape(LEAP, 36, 1239, FOOT)!,
     table: WIDE,
     deck: 3.2, timer: 2.15, notice: { x: -2.44, yaw: 0.92 },
   },

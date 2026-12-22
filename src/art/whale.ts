@@ -112,25 +112,18 @@ function body(c: Ctx, W: number, H: number) {
   band(c, 0.8, 1.03, -0.06, 0.32, RED, 9);
   row(c, 0.81, 1.0, 0.03, 0.28, 8, DOWN, () => CREAM);
 
-  // Head: the long mouth, the eye, and the knobs along its snout.
-  const mouth = run(0.012, 0.185, (t) => 0.5 - 0.03 * Math.sin((t / 0.185) * 5) - 0.1 * (t / 0.185) ** 4);
-  stroke(c, mouth, INK, 34);
-  stroke(c, mouth, SAND, 12);
-  for (const [t, s, r] of [[0.05, 0.86, 17], [0.075, 0.74, 21], [0.11, 0.9, 20], [0.125, 0.78, 17], [0.16, 0.88, 21], [0.175, 0.74, 17], [0.045, 0.66, 15], [0.1, 0.66, 14]]) {
-    c.beginPath();
-    c.arc(...M(t, s), r, 0, 7);
-    paint(c, r > 18 ? OCHRE : CREAM, 7);
-  }
-  const [ex, ey] = M(0.152, 0.6);
-  for (const [r, f, line] of [[52, OCHRE, 9], [34, CREAM, 7], [19, INK, 0]] as const) {
-    c.beginPath();
-    c.ellipse(ex, ey, r * 1.18, r, 0.25, 0, 7);
-    paint(c, f, line);
-  }
-  c.beginPath();
-  c.arc(ex - 7, ey - 7, 6, 0, 7);
-  c.fillStyle = CREAM;
-  c.fill();
+  // Head: woven bands across it, narrowing to the nose. Nothing round and no long line, or it turns into a face.
+  const bands: [number, number, string, P[], string, string][] = [
+    [-0.02, 0.045, OCHRE, TRI, INK, INK], [0.045, 0.092, CREAM, LEAN, RED, INK], [0.092, 0.14, TEAL, DOWN, CREAM, OCHRE], [0.14, 0.19, RED, GEM, OCHRE, CREAM],
+  ];
+  bands.forEach(([t0, t1, ground, figure, one, two], k) => {
+    band(c, t0, t1, 0.38, 1.08, ground, 9);
+    const n = 5 + k, pad = (t1 - t0) * 0.12;
+    if (k) for (let i = 0; i < n; i++) {
+      poly(c, figure.map(([u, v]) => M(t0 + pad + v * (t1 - t0 - 2 * pad), 0.4 + ((i + u) / n) * 0.62)));
+      paint(c, i % 2 ? one : two, 5);
+    }
+  });
 
   // A sun on its shoulder, with a turtle-shell spiral; and a hibiscus farther back.
   const at = M(0.325, 0.57);
@@ -238,6 +231,33 @@ function comber(c: Ctx, [x, y]: P, k: number, tall: number, fill: string, inner:
   c.restore();
 }
 
+/** A great wave breaking: `over` runs up its back and over to the tip of its lip, `under` up its hollow to the same place. */
+function breaker(c: Ctx, over: P[], under: P[]) {
+  const at = (t: number, s: number): P => {
+    const a = along(over, t), b = along(under, t);
+    return X(a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s);
+  };
+  const line = (s: number, t0: number, t1: number) => Array.from({ length: 41 }, (_, i) => at(t0 + ((t1 - t0) * i) / 40, s));
+  poly(c, [...line(0, 0, 1), ...line(1, 0, 1).reverse()]);
+  paint(c, SKY, 12);
+  // Water drawn up its face and over, each streak keeping its place between back and hollow.
+  poly(c, [...line(0.62, 0, 0.96), ...line(1, 0, 0.96).reverse()]);
+  paint(c, TEAL, 0);
+  stroke(c, line(0.3, 0.04, 0.62), CREAM, 22);
+  stroke(c, line(0.45, 0.02, 0.86), TEAL, 18);
+  stroke(c, line(0.62, 0, 0.95), INK, 9);
+  stroke(c, line(0.76, 0.05, 0.9), SKY, 18);
+  // Foam, scalloped along the lip.
+  const foam: P[] = [];
+  for (let i = 0; i <= 9; i++) foam.push(at(0.36 + i * 0.066, 0.1));
+  foam.forEach((p, i) => {
+    c.beginPath();
+    c.arc(...p, 46 + 10 * Math.sin((i / 9) * Math.PI) + (i % 2) * 8, 0, 7);
+    paint(c, CREAM, 9);
+  });
+  stroke(c, line(0.03, 0.36, 0.96), CREAM, 70);
+}
+
 /** The sea it comes out of. */
 function sea(c: Ctx, W: number, H: number) {
   c.fillStyle = TEAL;
@@ -250,12 +270,9 @@ function sea(c: Ctx, W: number, H: number) {
   wave(c, H - 790, 84, 8, 20, SKY, TEAL, W);
   wave(c, H - 610, 84, 7, 210, DEEP, SKY, W);
   c.restore();
-  // Combers thrown up on each side as it breaks out, and smaller ones between.
-  comber(c, X(0.42, 0.13), -0.9, 1, SKY, TEAL);
-  comber(c, X(2.24, 0.2), 0.95, 1.05, SKY, TEAL);
+  // Smaller combers between the two great ones.
   comber(c, X(1.62, 0.12), 0.72, 1.1, TEAL, OCHRE);
   comber(c, X(0.86, 0.0), -0.66, 1, DEEP, SKY);
-  comber(c, X(2.05, -0.02), 0.6, 0.9, DEEP, OCHRE);
   comber(c, X(1.2, -0.08), 0.55, 0.9, SKY, DEEP);
   // The nearest swell, along the foot.
   c.save();
@@ -267,12 +284,11 @@ function sea(c: Ctx, W: number, H: number) {
   fish(c, X(0.68, -0.105), 0.62, OCHRE);
   fish(c, X(1.42, -0.145), -0.6, RED);
   fish(c, X(1.86, -0.1), 0.62, CREAM);
-  // Foam flung off the points of the breaking crests.
-  for (const [x, y, r] of [[0.06, 0.25, 60], [0.14, 0.27, 48], [0.07, 0.02, 58], [0.15, 0.0, 46], [2.58, 0.17, 60], [2.49, 0.15, 50], [2.54, 0.43, 62], [2.45, 0.41, 52], [2.37, 0.42, 42]]) {
-    c.beginPath();
-    c.arc(...X(x, y), r, 0, 7);
-    paint(c, CREAM, 9);
-  }
+  // The two it throws up as it breaks out. The sawn edge follows them, over the lip and in under it.
+  breaker(c, [[1.72, -0.24], [1.84, 0.05], [1.98, 0.3], [2.12, 0.45], [2.36, 0.51], [2.5, 0.485], [2.6, 0.425], [2.66, 0.32], [2.64, 0.21], [2.57, 0.14]],
+    [[2.24, -0.24], [2.24, -0.03], [2.3, 0.02], [2.305, 0.12], [2.345, 0.21], [2.42, 0.262], [2.5, 0.26], [2.555, 0.215], [2.565, 0.18], [2.57, 0.14]]);
+  breaker(c, [[0.74, -0.24], [0.66, 0.0], [0.56, 0.15], [0.46, 0.23], [0.36, 0.25], [0.24, 0.266], [0.13, 0.252], [0.05, 0.2], [0.012, 0.11], [0.055, 0.015]],
+    [[0.42, -0.24], [0.4, -0.1], [0.28, -0.03], [0.235, 0.02], [0.205, 0.085], [0.17, 0.105], [0.145, 0.11], [0.085, 0.08], [0.065, 0.05], [0.055, 0.015]]);
   // Spray.
   for (const [x, y, r] of [[0.6, 0.2, 17], [0.7, 0.13, 11], [0.24, 0.27, 14], [1.42, 0.24, 15], [1.5, 0.17, 10], [1.94, 0.36, 16], [2.02, 0.28, 11], [2.3, 0.37, 13], [1.74, 0.31, 12]]) {
     c.beginPath();

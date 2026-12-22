@@ -111,6 +111,21 @@ describe('holding', () => {
     expect(p.pos.distanceTo(before)).toBeLessThan(0.02);
   });
 
+  it('stays in the hand through a quick sweep, but tears loose when something is in the way', () => {
+    const pl = fresh(8);
+    const p = pl.g.pieces[7];
+    pl.bring(p, p, 0.5);
+    pl.move(1, new THREE.Vector3(1.3, 1.4, -0.4), 0.2);
+    pl.step(40);
+    pl.move(1, new THREE.Vector3(-1.3, 1.4, -0.4), 0.26); // 10 m/s, twice what a piece can do.
+    pl.step(40);
+    expect(p.state).toBe('held');
+    expect(p.pos.x).toBeLessThan(-1.2);
+    pl.move(1, new THREE.Vector3(-1.3, 0.2, 0.2), 0.4); // Down through the table.
+    pl.step(40);
+    expect(p.state).toBe('loose');
+  });
+
   it('cannot be carried through the frame', () => {
     const pl = fresh(8);
     const p = pl.g.pieces[7];
