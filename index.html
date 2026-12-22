@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="A big upright wooden puzzle on a platform in a Fijian meadow, in VR. Build it, beat your friends' times." />
+    <title>Island Puzzle</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 9h9a4 4 0 1 1 8 0h9v20H3z' fill='%23dd9430' stroke='%2321140d' stroke-width='2'/%3E%3C/svg%3E" />
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #9cc4cc; color: #2a180c; font-family: Palatino, 'Palatino Linotype', 'Noto Serif', serif; }
+      canvas { position: fixed; inset: 0; display: block; touch-action: none; cursor: grab; opacity: 0; transition: opacity 0.8s; }
+      canvas:active { cursor: grabbing; }
+      .loaded canvas { opacity: 1; }
+      main { position: fixed; left: clamp(12px, 3vw, 40px); bottom: clamp(12px, 3vw, 40px); width: min(350px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 22px 24px; background: #f3e3bf; border: 3px solid #a93520; outline: 7px solid #f3e3bf; }
+      .playing main { opacity: 0.85; }
+      h1 { margin: 0 0 8px; font-size: 34px; line-height: 1.05; color: #a93520; text-wrap: balance; }
+      p { margin: 0 0 14px; font-size: 16px; line-height: 1.45; }
+      button { width: 100%; padding: 13px 16px; font: 700 18px/1.2 Palatino, 'Palatino Linotype', 'Noto Serif', serif; color: #f3e3bf; background: #a93520; border: 2px solid #2a180c; border-radius: 8px; cursor: pointer; }
+      button:hover:enabled { background: #8c2917; }
+      button:focus-visible { outline: 3px solid #11636c; outline-offset: 2px; }
+      button:disabled { background: #7a6a50; border-color: #5d4f39; cursor: default; }
+      h2 { margin: 18px 0 6px; font-size: 18px; color: #11636c; }
+      ol { margin: 0; padding-left: 26px; font-size: 16px; line-height: 1.6; }
+      ol span { float: right; font-variant-numeric: tabular-nums; }
+      #note { margin: 4px 0 0; font-style: italic; font-size: 15px; }
+      #note:empty { display: none; }
+      @media (max-height: 520px) { h2, ol, #note { display: none; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Island Puzzle</h1>
+      <p>Twenty heavy wooden pieces, one upright frame. The clock starts when you first touch a piece and stops when the last one slides home.</p>
+      <button id="enter" disabled>Building the island…</button>
+      <h2>Fastest times</h2>
+      <ol id="times"></ol>
+      <p id="note">Fetching times…</p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
