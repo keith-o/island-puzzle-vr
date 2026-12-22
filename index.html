@@ -20,6 +20,10 @@
       button:hover:enabled { background: #8c2917; }
       button:focus-visible { outline: 3px solid #11636c; outline-offset: 2px; }
       button:disabled { background: #7a6a50; border-color: #5d4f39; cursor: default; }
+      #levels { display: flex; gap: 8px; margin: 0 0 12px; }
+      #levels button { padding: 9px 4px; font-size: 15px; background: #11636c; }
+      #levels button:hover { background: #0d4e55; }
+      #levels button[aria-pressed='true'] { background: #f3e3bf; color: #2a180c; }
       h2 { margin: 18px 0 6px; font-size: 18px; color: #11636c; }
       ol { margin: 0; padding-left: 26px; font-size: 16px; line-height: 1.6; }
       ol span { float: right; font-variant-numeric: tabular-nums; }
@@ -31,7 +35,8 @@
   <body>
     <main>
       <h1>Island Puzzle</h1>
-      <p>Twenty heavy wooden pieces, one upright frame. The clock starts when you first touch a piece and stops when the last one slides home.</p>
+      <div id="levels" role="group" aria-label="Choose a puzzle"></div>
+      <p id="about"></p>
       <button id="enter" disabled>Building the island…</button>
       <h2>Fastest times</h2>
       <ol id="times"></ol>

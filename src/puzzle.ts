@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { blocks, cutBoard, signedDistance, type PieceCut } from './cut';
+import { convexParts, signedDistance, simplified, type P2, type PieceCut } from './cut';
+import { MARGIN, span, type Level } from './levels';
 import { between, rng, shuffled, type Rng } from './rng';
-import { BOARD, DECK, FEEL, FRAME, PUZZLE, TABLE } from './tuning';
+import { DECK, FEEL, FRAME, THICK } from './tuning';
 
 /**
  * The puzzle itself: heavy wooden pieces as real rigid bodies, hands that hold them, and the upright frame they slide
@@ -78,7 +79,7 @@ export interface PuzzleEvents {
   complete?(): void;
 }
 
-const T = PUZZLE.thick;
+const T = THICK;
 const UP = new THREE.Vector3(0, 1, 0);
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
@@ -96,6 +97,8 @@ export class Puzzle {
   live = true;
   /** Seated players can't reach the deck, so pieces dropped there come back to the table. */
   returnFromDeck = false;
+  /** Seconds since the pieces were tipped out. For the first few, any that slide off the heap go straight back. */
+  private tipped = 0;
   private touching = { left: -1, right: -1 };
   /** The piece each hand has just let go of: its fingers are still round the wood, which isn't pushing it. */
   private leaving: Record<'left' | 'right', Piece | null> = { left: null, right: null };
@@ -105,10 +108,10 @@ export class Puzzle {
   /** Pieces that were found resting in place: physics is already holding them up, so they need nothing more. */
   private settling = new Set<Piece>();
 
-  constructor(private events: PuzzleEvents = {}, seed = (Math.random() * 2 ** 32) >>> 0) {
+  constructor(readonly level: Level, private events: PuzzleEvents = {}, seed = (Math.random() * 2 ** 32) >>> 0) {
     this.random = rng(seed);
     this.buildStatics();
-    for (const cut of cutBoard()) this.pieces.push(this.makePiece(cut));
+    for (const cut of level.cut()) this.pieces.push(this.makePiece(cut));
     this.scatter();
   }
 
@@ -119,31 +122,41 @@ export class Puzzle {
   }
 
   private buildStatics() {
-    const { beam, front, sill } = FRAME;
-    const depth = T + 0.04;
+    const { beam, front } = FRAME, { sill, size, hole, deck, table } = this.level;
+    const depth = T + 0.04, wide = span(this.level);
     // Deck.
-    this.box(0, -0.1, (DECK.front + DECK.back) / 2, DECK.x * 2, 0.2, DECK.front - DECK.back);
+    this.box(0, -0.1, (DECK.front + DECK.back) / 2, deck * 2, 0.2, DECK.front - DECK.back);
     // The frame: uprights to the deck, a sill, a header, and the backboard.
     const z = front - depth / 2;
-    const top = sill + BOARD.h;
-    for (const s of [-1, 1]) this.box(s * (BOARD.w / 2 + beam / 2), 1.2, z, beam, 2.4, depth + 0.05);
-    this.box(0, sill - beam / 2, z, BOARD.w, beam, depth + 0.05);
-    this.box(0, top + beam / 2, z, BOARD.w, beam, depth + 0.05);
-    this.box(0, sill + BOARD.h / 2, front - T - 0.03, BOARD.w, BOARD.h, 0.05);
+    const top = sill + size.h;
+    for (const s of [-1, 1]) this.box(s * (wide / 2 + beam / 2), 1.2, z, beam, 2.4, depth + 0.05);
+    this.box(0, sill + size.h / 2, front - T - 0.03, wide, size.h, 0.05);
+    if (hole) this.wall(hole, z, depth + 0.05);
+    else for (const y of [sill - beam / 2, top + beam / 2]) this.box(0, y, z, wide, beam, depth + 0.05);
     // Two tables, each with a low rim.
     for (const s of [-1, 1]) {
-      const x = s * (TABLE.inner + TABLE.depth / 2);
-      this.box(x, TABLE.top - 0.04, TABLE.z, TABLE.depth, 0.08, TABLE.length);
+      const x = s * (table.inner + table.depth / 2);
+      this.box(x, table.top - 0.04, table.z, table.depth, 0.08, table.length);
       for (const e of [-1, 1]) {
-        this.box(x + (e * TABLE.depth) / 2, TABLE.top + 0.005, TABLE.z, 0.03, 0.07, TABLE.length + 0.03);
-        this.box(x, TABLE.top + 0.005, TABLE.z + (e * TABLE.length) / 2, TABLE.depth + 0.03, 0.07, 0.03);
+        this.box(x + (e * table.depth) / 2, table.top + 0.005, table.z, 0.03, 0.07, table.length + 0.03);
+        this.box(x, table.top + 0.005, table.z + (e * table.length) / 2, table.depth + 0.03, 0.07, 0.03);
       }
+    }
+  }
+
+  /** The planking round an opening of some other shape. */
+  private wall(hole: P2[], z: number, depth: number) {
+    const { w, h } = this.level.size, m = MARGIN;
+    for (const part of convexParts([[-m, -m], [w + m, -m], [w + m, h + m], [-m, h + m]], [simplified(hole, 0.005)])) {
+      const pts = part.flatMap(([x, y]) => [-1, 1].flatMap((s) => [x - w / 2, this.level.sill + y, z + (s * depth) / 2]));
+      const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(pts));
+      if (desc) this.world.createCollider(desc.setFriction(0.8));
     }
   }
 
   private makePiece(cut: PieceCut): Piece {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setLinearDamping(0.15).setAngularDamping(0.6));
-    const m = FEEL.mass, a = (m * (PUZZLE.cell ** 2 + T ** 2)) / 12, c = (m * PUZZLE.cell ** 2) / 6;
+    const m = FEEL.mass, { cell } = this.level, a = (m * (cell ** 2 + T ** 2)) / 12, c = (m * cell ** 2) / 6;
     // The weight sits at the piece's center whatever its tabs do, so it turns about the point it's drawn around.
     body.setAdditionalMassProperties(m, { x: 0, y: 0, z: 0 }, { x: a, y: a, z: c }, { x: 0, y: 0, z: 0, w: 1 }, true);
     const h = T / 2 - 0.001;
@@ -152,7 +165,7 @@ export class Puzzle {
       depth: 0, slideSpeed: 0, off: new THREE.Vector3(), offTurn: new THREE.Quaternion(), push0: 0, freeAt: 0, side0: new THREE.Vector2(),
       radius: Math.hypot(Math.max(...cut.outline.map(([x, y]) => Math.hypot(x, y))), T / 2), wait: 0, lostFor: 0, stuck: 0, still: 0, bin: 0,
     };
-    for (const b of blocks(cut)) {
+    for (const b of cut.blocks) {
       const pts = new Float32Array(b.flatMap(([x, y]) => [x, y, -h, x, y, h]));
       const desc = RAPIER.ColliderDesc.convexHull(pts);
       if (!desc) continue;
@@ -165,7 +178,7 @@ export class Puzzle {
 
   /** Tip all the pieces out onto the two tables, picture up, turned any which way. */
   scatter() {
-    this.seated = 0;
+    this.seated = this.tipped = 0;
     this.settling.clear();
     this.touching = { left: -1, right: -1 };
     const order = shuffled(this.random, this.pieces);
@@ -179,18 +192,29 @@ export class Puzzle {
     });
   }
 
+  private get rows() {
+    return Math.floor((this.level.table.length - 0.1) / 0.5);
+  }
+
+  /** Drop a piece back on its heap, wherever. */
+  private tipOnTop(p: Piece) {
+    this.tip(p, 2 * this.rows + Math.floor(this.random() * (2 * this.rows - 2)));
+  }
+
   /** Drop a piece above its table, in the n-th place of the heap. */
   private tip(p: Piece, n: number) {
-    const x0 = (p.bin ? 1 : -1) * (TABLE.inner + TABLE.depth / 2);
-    const layer = Math.floor(n / 6);
-    const [dx, dz] = layer === 0 ? [n % 2 ? 0.23 : -0.23, (Math.floor(n / 2) - 1) * 0.56] : [n % 2 ? 0.14 : -0.14, n % 4 < 2 ? -0.32 : 0.32];
+    const { table } = this.level, x0 = (p.bin ? 1 : -1) * (table.inner + table.depth / 2);
+    // Two abreast in as many rows as the table has room for, then a row fewer in each layer above, nearer the middle.
+    const rows = this.rows, layer = n < 2 * rows ? 0 : 1 + Math.floor((n - 2 * rows) / (2 * rows - 2));
+    const pair = Math.floor((layer ? (n - 2 * rows) % (2 * rows - 2) : n) / 2), pitch = (table.length - 0.6) / (rows - 1);
+    const dx = (n % 2 ? 1 : -1) * (layer ? 0.14 : 0.23), dz = (pair - (rows - (layer ? 2 : 1)) / 2) * (layer ? pitch * 1.14 : pitch);
     // Neighbors start at different heights, so no two begin inside each other and burst apart.
-    const y = TABLE.top + 0.08 + ((n + Math.floor(n / 2)) % 2) * 0.12 + layer * 0.27;
+    const y = table.top + 0.08 + ((n + Math.floor(n / 2)) % 2) * 0.12 + layer * 0.27;
     p.state = 'loose';
     p.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     p.body.setGravityScale(1, true);
     p.body.setDominanceGroup(0);
-    p.pos.set(x0 + dx + between(this.random, -0.02, 0.02), y, TABLE.z + dz + between(this.random, -0.02, 0.02));
+    p.pos.set(x0 + dx + between(this.random, -0.02, 0.02), y, table.z + dz + between(this.random, -0.02, 0.02));
     p.quat.setFromAxisAngle(UP, between(this.random, 0, Math.PI * 2)).multiply(q1.setFromAxisAngle(v1.set(1, 0, 0), -Math.PI / 2));
     p.body.setTranslation(p.pos, true);
     p.body.setRotation(p.quat, true);
@@ -202,26 +226,34 @@ export class Puzzle {
   settle(seconds = 2.5) {
     const events = this.events;
     this.events = {};
-    // Now and then a piece rolls off or stands on edge: tip them all out again rather than start with one missing.
-    for (let tries = 0; tries < 6; tries++) {
-      if (tries) this.scatter();
-      for (let t = 0; t < seconds; t += 1 / 60) this.update(1 / 60, []);
-      if (this.pieces.every((p) => p.pos.y > TABLE.top && v1.set(0, 0, 1).applyQuaternion(p.quat).y > 0.75)) break;
+    for (let t = 0; t < seconds; t += 1 / 60) this.update(1 / 60, []);
+    // Now and then a piece rolls off or stands on edge: drop those again rather than start with one missing.
+    for (let tries = 0; tries < 12; tries++) {
+      const astray = this.pieces.filter((p) => p.pos.y < this.level.table.top || v1.set(0, 0, 1).applyQuaternion(p.quat).y < 0.75);
+      if (!astray.length) break;
+      astray.forEach((p) => this.tipOnTop(p));
+      for (let t = 0; t < 1.2; t += 1 / 60) this.update(1 / 60, []);
     }
     this.events = events;
+  }
+
+  /** Done with: hand the physics engine's memory back. */
+  free() {
+    this.world.free();
+    this.queue.free();
   }
 
   // --- where things go -----------------------------------------------------------------------------------------
 
   /** Where a piece's center is at a given depth in its own slot. */
   slotAt(p: Piece, depth: number, out: THREE.Vector3) {
-    return out.set(p.cut.center[0] - BOARD.w / 2, FRAME.sill + p.cut.center[1], FRAME.front + T / 2 - depth);
+    return out.set(p.cut.center[0] - this.level.size.w / 2, this.level.sill + p.cut.center[1], FRAME.front + T / 2 - depth);
   }
 
-  /** Something to hang on: the sill under the bottom row, or any seated neighbor (jigsaw tabs lock both ways). */
+  /** Something to hang on: the edge of the opening under it, or any seated neighbor (jigsaw tabs lock both ways). */
   supported(p: Piece) {
-    if (p.cut.row === 0) return true;
-    return this.pieces.some((o) => (o.state === 'seated' || (o.state === 'sliding' && !o.holds.length && o.depth > T / 2)) && Math.abs(o.cut.row - p.cut.row) + Math.abs(o.cut.col - p.cut.col) === 1);
+    if (p.cut.grounded) return true;
+    return p.cut.neighbors.map((i) => this.pieces[i]).some((o) => o.state === 'seated' || (o.state === 'sliding' && !o.holds.length && o.depth > T / 2));
   }
 
   /** Distance from a world point to the piece's wood, 0 or less inside it. */
@@ -235,7 +267,7 @@ export class Puzzle {
 
   private blocked(p: Piece) {
     this.slotAt(p, T, v1);
-    return this.pieces.some((o) => o !== p && (o.state === 'loose' || o.state === 'held') && o.pos.z < FRAME.front + 0.02 && Math.hypot(o.pos.x - v1.x, o.pos.y - v1.y) < 0.24);
+    return this.pieces.some((o) => o !== p && (o.state === 'loose' || o.state === 'held') && o.pos.z < FRAME.front + 0.02 && Math.hypot(o.pos.x - v1.x, o.pos.y - v1.y) < this.level.cell * 0.75);
   }
 
   heldBy(hand: GrabHand) {
@@ -256,6 +288,7 @@ export class Puzzle {
 
   update(dt: number, hands: GrabHand[]) {
     dt = Math.min(Math.max(dt, 1 / 240), 1 / 30);
+    this.tipped += dt;
     if (this.live) for (const hand of hands) this.useHand(hand);
     else for (const p of this.pieces) while (p.holds.length) this.letGo(p, p.holds[0]);
     for (const p of this.pieces) {
@@ -401,7 +434,7 @@ export class Puzzle {
       while (p.holds.length) this.letGo(p, p.holds[0]);
       return;
     }
-    if (p.wait === 0 && this.fits(p) && !this.blocked(p)) return this.enter(p, pos.z);
+    if (p.wait === 0 && (this.fits(p) || this.jammed(p, pos, quat)) && !this.blocked(p)) return this.enter(p, pos.z);
 
     // Drive it by velocity, not by placing it, so whatever it runs into can stop it.
     // It trails a slow hand heavily, but a quick reach pulls it along rather than leaving it behind.
@@ -429,6 +462,19 @@ export class Puzzle {
       gap < FEEL.fitGap && gap > -T - 0.02 &&
       Math.hypot(p.pos.x - v1.x, p.pos.y - v1.y) < FEEL.fitOffset &&
       p.quat.angleTo(IDENTITY) < FEEL.fitAngle
+    );
+  }
+
+  /**
+   * Wedged crooked in its own place while the hand is holding it straight: the wood has caught on its neighbors, not the
+   * player on the puzzle, so the opening takes it all the same. `pos` and `quat` are where the hand would have it.
+   */
+  private jammed(p: Piece, pos: THREE.Vector3, quat: THREE.Quaternion) {
+    this.slotAt(p, 0, v1);
+    return (
+      p.pos.z < v1.z + 0.01 && p.pos.z > v1.z - T - 0.02 &&
+      Math.hypot(p.pos.x - v1.x, p.pos.y - v1.y) < FEEL.fitOffset * 1.3 && Math.hypot(pos.x - v1.x, pos.y - v1.y) < FEEL.fitOffset &&
+      quat.angleTo(IDENTITY) < FEEL.fitAngle * 0.7 && p.quat.angleTo(IDENTITY) < 0.9
     );
   }
 
@@ -532,13 +578,13 @@ export class Puzzle {
 
   /** Thrown or dropped off the platform (or out of a seated player's reach), a piece is handed back up to its table. */
   private fetchBack(p: Piece, dt: number) {
-    const off = p.pos.y < -0.2 || Math.abs(p.pos.x) > DECK.x + 0.3 || p.pos.z > DECK.front + 0.3 || p.pos.z < DECK.back - 0.3;
+    const off = p.pos.y < -0.2 || Math.abs(p.pos.x) > this.level.deck + 0.3 || p.pos.z > DECK.front + 0.3 || p.pos.z < DECK.back - 0.3;
     const behind = p.pos.z < FRAME.front - T - 0.1;
-    const onDeck = this.returnFromDeck && p.pos.y < 0.4 && p.pos.z > FRAME.front;
+    const onDeck = (this.returnFromDeck || this.tipped < 4) && p.pos.y < 0.4 && p.pos.z > FRAME.front;
     p.lostFor = off || behind || onDeck ? p.lostFor + dt : 0;
-    if (p.lostFor > (onDeck ? 3 : 1.2)) {
+    if (p.lostFor > (this.tipped < 4 ? 0.25 : onDeck ? 3 : 1.2)) {
       p.lostFor = 0;
-      this.tip(p, 6 + Math.floor(this.random() * 4));
+      this.tipOnTop(p);
     }
   }
 }

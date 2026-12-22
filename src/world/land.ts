@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { between, pick, rng, type Rng } from '../rng';
+import { LEVELS } from '../levels';
 import { DECK } from '../tuning';
 import { tileNoise } from '../wood';
 import { Geo, leafy, wind } from './geo';
@@ -335,7 +336,7 @@ export function makeLand() {
   const count = 5400, grass = new THREE.InstancedMesh(tuft(r), leafy({}, 1), count), tint = new THREE.Color(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < count; ) {
     const a = r() * Math.PI * 2, d = 2 + 15 * Math.pow(r(), 0.75), x = Math.sin(a) * d, z = Math.cos(a) * d;
-    if (Math.abs(x) < DECK.x + 0.05 && z < DECK.front + 0.05 && z > DECK.back - 0.05) continue;
+    if (Math.abs(x) < LEVELS[0].deck + 0.05 && z < DECK.front + 0.05 && z > DECK.back - 0.05) continue;
     const s = between(r, 0.7, 1.5);
     grass.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, groundAt(x, z) - 0.02, z), q.setFromAxisAngle(up, r() * 7), new THREE.Vector3(s, s * between(r, 0.8, 1.3), s)));
     grass.setColorAt(i, tint.setHSL(pick(r, [0.17, 0.2, 0.24]), 0.25, between(r, 0.75, 1)));

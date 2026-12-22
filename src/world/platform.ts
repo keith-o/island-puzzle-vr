@@ -1,19 +1,22 @@
 import * as THREE from 'three';
 import { between, rng } from '../rng';
-import { BOARD, DECK, FRAME, PUZZLE, TABLE } from '../tuning';
+import { drawWall } from '../art/whale';
+import { MARGIN, span, type Level } from '../levels';
+import { DECK, FRAME, THICK } from '../tuning';
 import type { Wood } from '../wood';
 import { Geo, wind } from './geo';
 
 /** Where the timer's post and the notice board stand. */
-export const TIMER_POST = new THREE.Vector3(1.33, 0.98, -1.3);
-export const NOTICE = { at: new THREE.Vector3(-1.62, 1.5, -1.36), yaw: 0.72, w: 0.92, h: 1.15 };
+export const timerAt = (l: Level) => new THREE.Vector3(l.timer, 0.98, -1.3);
+export const NOTICE = { w: 0.92, h: 1.15 };
+export const noticeAt = (l: Level) => new THREE.Vector3(l.notice.x, 1.5, -1.36);
 
 const BEAM = 0x9a7650, DARK = 0x6d5038, DECKING = 0xbd9a6c, ROPE = 0xc9ac78;
 
 /** The raised platform and everything built on it that never moves: one mesh, one draw. */
-export function makePlatform(wood: Wood) {
+export function makePlatform(level: Level, wood: Wood) {
   const g = new Geo(), r = rng(21);
-  const { x: X, back, front } = DECK;
+  const { back, front } = DECK, X = level.deck, TABLE = level.table;
 
   // Decking: boards of two lengths butted at staggered joints, on beams and posts.
   const w = 0.19;
@@ -34,13 +37,14 @@ export function makePlatform(wood: Wood) {
   for (const x of [-0.62, 0.62]) g.board(0.06, 0.16, 1.45, BEAM, { at: [x, -0.55, front + 0.55], turn: [0.7, 0, 0] }, r);
 
   // Railing: lashed posts with two slack ropes, open at the steps.
-  const posts: [number, number][] = [[-X + 0.08, back + 0.08], [-X + 0.08, -0.55], [-X + 0.08, 0.75], [-X + 0.08, front - 0.08], [-0.85, front - 0.08], [0.85, front - 0.08], [X - 0.08, front - 0.08], [X - 0.08, 0.75], [X - 0.08, -0.55], [X - 0.08, back + 0.08]];
+  const half = (s: number): [number, number][] => [[X - 0.08, back + 0.08], [X - 0.08, -0.55], [X - 0.08, 0.75], [X - 0.08, front - 0.08], ...(X > 2.5 ? [[(X + 0.77) / 2, front - 0.08]] : []), [0.85, front - 0.08]].map(([x, z]) => [s * x, z]);
+  const left = half(-1), posts = [...left, ...half(1).reverse()];
   for (const [x, z] of posts) {
     g.pole({ x, y: -0.1, z }, { x, y: 1.02, z }, 0.05, 0.043, BEAM, 8);
     for (const y of [0.55, 0.92]) for (let k = 0; k < 3; k++) g.add(new THREE.TorusGeometry(0.052, 0.009, 5, 10), ROPE, { at: [x, y + k * 0.017, z], turn: [Math.PI / 2, 0, 0] });
   }
   posts.slice(1).forEach(([x1, z1], i) => {
-    if (i === 4) return; // The gap over the steps.
+    if (i === left.length - 1) return; // The gap over the steps.
     const [x0, z0] = posts[i];
     for (const y of [0.56, 0.93]) {
       const pts = [0, 0.25, 0.5, 0.75, 1].map((t) => new THREE.Vector3(x0 + (x1 - x0) * t, y - 0.07 * 4 * t * (1 - t), z0 + (z1 - z0) * t));
@@ -52,23 +56,24 @@ export function makePlatform(wood: Wood) {
   g.tube([new THREE.Vector3(X - 0.07, 1.03, -0.72), new THREE.Vector3(X - 0.09, 1.035, -0.2), new THREE.Vector3(X - 0.07, 1.03, 0.3), new THREE.Vector3(X - 0.09, 1.03, 0.92)], 0.045, 0xb9a486, 9, 20);
 
   // The puzzle's frame: heavy squared timber, a planked back, and struts behind to hold it up.
-  const { beam, sill, front: fz } = FRAME, depth = PUZZLE.thick + 0.09, cz = fz - depth / 2, top = sill + BOARD.h;
+  const { beam, front: fz } = FRAME, { sill, size } = level, wide = span(level), T = THICK;
+  const depth = T + 0.09, cz = fz - depth / 2, top = sill + size.h;
   for (const s of [-1, 1]) {
-    const x = s * (BOARD.w / 2 + beam / 2);
+    const x = s * (wide / 2 + beam / 2);
     g.board(beam, 2.62, depth, BEAM, { at: [x, 1.31, cz] }, r, 0.06);
     g.board(0.1, 0.1, 1.5, DARK, { at: [x, 0.62, cz - 0.55], turn: [1.05, 0, 0] }, r);
     g.board(beam + 0.16, 0.12, 0.75, DARK, { at: [x, 0.06, cz - 0.1] }, r);
   }
-  g.board(BOARD.w, beam, depth, BEAM, { at: [0, sill - beam / 2, cz] }, r, 0.06);
-  g.board(BOARD.w, beam, depth, BEAM, { at: [0, top + beam / 2, cz] }, r, 0.06);
+  if (!level.hole) for (const y of [sill - beam / 2, top + beam / 2]) g.board(wide, beam, depth, BEAM, { at: [0, y, cz] }, r, 0.06);
   const planks = 8;
-  for (let i = 0; i < planks; i++) g.board(BOARD.w, BOARD.h / planks - 0.004, 0.03, 0x584230, { at: [0, sill + ((i + 0.5) * BOARD.h) / planks, fz - PUZZLE.thick - 0.016] }, r, 0.1);
-  g.board(BOARD.w + 0.1, BOARD.h + 0.1, 0.012, 0x2c2018, { at: [0, sill + BOARD.h / 2, fz - PUZZLE.thick - 0.038] }, r, 0);
+  for (let i = 0; i < planks; i++) g.board(wide, size.h / planks - 0.004, 0.03, 0x584230, { at: [0, sill + ((i + 0.5) * size.h) / planks, fz - T - 0.016] }, r, 0.1);
+  g.board(wide + 0.1, size.h + 0.1, 0.012, 0x2c2018, { at: [0, sill + size.h / 2, fz - T - 0.038] }, r, 0);
   // Dark, so the empty opening reads as a hole; and pegs in the joints.
-  for (const s of [-1, 1]) for (const y of [sill - beam / 2, top + beam / 2]) for (const q of [-0.03, 0.03]) g.add(new THREE.CylinderGeometry(0.013, 0.013, 0.02, 8), DARK, { at: [s * (BOARD.w / 2 + beam / 2) + q, y + q, fz + 0.004], turn: [Math.PI / 2, 0, 0] });
+  if (!level.hole) for (const s of [-1, 1]) for (const y of [sill - beam / 2, top + beam / 2]) for (const q of [-0.03, 0.03]) g.add(new THREE.CylinderGeometry(0.013, 0.013, 0.02, 8), DARK, { at: [s * (wide / 2 + beam / 2) + q, y + q, fz + 0.004], turn: [Math.PI / 2, 0, 0] });
   // Crossbeam and its lashings.
-  g.pole({ x: -1.42, y: 2.42, z: cz + 0.13 }, { x: 1.42, y: 2.42, z: cz + 0.13 }, 0.062, 0.055, DARK, 10);
-  for (const s of [-1, 1]) for (let k = 0; k < 6; k++) g.add(new THREE.TorusGeometry(0.115, 0.012, 5, 14), ROPE, { at: [s * (BOARD.w / 2 + beam / 2) + (k - 2.5) * 0.024, 2.42, cz + 0.05], turn: [0, Math.PI / 2 + (k % 2 ? 0.14 : -0.14), 0], scale: [1.3, 0.85, 1] });
+  const reach = wide / 2 + 0.62;
+  g.pole({ x: -reach, y: 2.42, z: cz + 0.13 }, { x: reach, y: 2.42, z: cz + 0.13 }, 0.062, 0.055, DARK, 10);
+  for (const s of [-1, 1]) for (let k = 0; k < 6; k++) g.add(new THREE.TorusGeometry(0.115, 0.012, 5, 14), ROPE, { at: [s * (wide / 2 + beam / 2) + (k - 2.5) * 0.024, 2.42, cz + 0.05], turn: [0, Math.PI / 2 + (k % 2 ? 0.14 : -0.14), 0], scale: [1.3, 0.85, 1] });
 
   // Two tables.
   for (const s of [-1, 1]) {
@@ -83,15 +88,15 @@ export function makePlatform(wood: Wood) {
   }
 
   // The timer's carved post.
-  const { x: tx, z: tz, y: ty } = TIMER_POST;
+  const { x: tx, z: tz, y: ty } = timerAt(level);
   g.board(0.34, 0.07, 0.34, DARK, { at: [tx, 0.035, tz], turn: [0, -0.7, 0] }, r);
   g.add(new THREE.CylinderGeometry(0.09, 0.12, ty - 0.1, 8), BEAM, { at: [tx, ty / 2, tz] });
   for (const y of [0.25, 0.32, 0.72, 0.79]) g.add(new THREE.TorusGeometry(0.112, 0.014, 5, 16), 0xb2442a, { at: [tx, y, tz], turn: [Math.PI / 2, 0, 0] });
   g.board(0.32, 0.05, 0.32, BEAM, { at: [tx, ty - 0.025, tz], turn: [0, -0.7, 0] }, r);
 
   // The notice board's posts and planks.
-  const N = NOTICE;
-  g.group({ at: [N.at.x, 0, N.at.z], turn: [0, N.yaw, 0] }, () => {
+  const N = { ...NOTICE, at: noticeAt(level) };
+  g.group({ at: [N.at.x, 0, N.at.z], turn: [0, level.notice.yaw, 0] }, () => {
     for (const s of [-1, 1]) g.pole({ x: s * (N.w / 2 + 0.03), y: 0, z: -0.04 }, { x: s * (N.w / 2 + 0.03), y: N.at.y + N.h / 2 + 0.1, z: -0.04 }, 0.045, 0.038, BEAM, 8);
     for (let i = 0; i < 6; i++) g.board(N.w + between(r, 0.08, 0.16), N.h / 6 - 0.006, 0.03, 0x8a6a48, { at: [between(r, -0.015, 0.015), N.at.y + ((i + 0.5) / 6 - 0.5) * N.h, -0.022] }, r, 0.1);
   });
@@ -103,20 +108,45 @@ export function makePlatform(wood: Wood) {
     g.add(new THREE.CylinderGeometry(0.075, 0.04, 0.15, 8), ROPE, { at: [x, y1 + 0.04, z] });
     lights.push(new THREE.Vector3(x, y1 + 0.11, z));
   };
-  torch(-1.32, 2.4, 2.72, cz + 0.13);
-  torch(1.32, 2.4, 2.72, cz + 0.13);
+  torch(-reach + 0.1, 2.4, 2.72, cz + 0.13);
+  torch(reach - 0.1, 2.4, 2.72, cz + 0.13);
   torch(-X + 0.08, 0.95, 1.6, front - 0.08);
   torch(X - 0.08, 0.95, 1.6, front - 0.08);
 
   const mesh = new THREE.Mesh(g.build(), new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normal, vertexColors: true, roughness: 0.88 }));
   mesh.castShadow = mesh.receiveShadow = true;
   const group = new THREE.Group();
-  group.add(mesh, bunting(cz + 0.13), ...flames(lights));
-  return { group, flare };
+  group.add(mesh, bunting(cz + 0.13, wide), ...flames(lights));
+  if (level.hole) group.add(wall(level, wood, depth));
+  return group;
+}
+
+/** The painted planking round an opening that isn't a rectangle. */
+function wall(level: Level, wood: Wood, depth: number) {
+  const { w, h } = level.size, m = MARGIN;
+  const shape = new THREE.Shape([[-m, -m], [w + m, -m], [w + m, h + m], [-m, h + m]].map(([x, y]) => new THREE.Vector2(x, y)));
+  shape.holes.push(new THREE.Path(level.hole!.map(([x, y]) => new THREE.Vector2(x, y))));
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+  // The faces come first, and are painted; the sawn sides are bare wood.
+  const pos = g.getAttribute('position'), uv = g.getAttribute('uv') as THREE.BufferAttribute, faces = g.groups[0].count;
+  for (let i = 0; i < faces; i++) uv.setXY(i, (pos.getX(i) + m) / (w + 2 * m), (pos.getY(i) + m) / (h + 2 * m));
+  g.translate(-w / 2, level.sill, FRAME.front - depth);
+  const c = document.createElement('canvas');
+  c.width = 2560;
+  c.height = 1336;
+  drawWall(c.getContext('2d')!, c.width, c.height, wood.canvas, m);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const mesh = new THREE.Mesh(g, [new THREE.MeshStandardMaterial({ map, roughness: 0.85 }), new THREE.MeshStandardMaterial({ map: wood.map, color: 0x8a6846, roughness: 0.9 })]);
+  mesh.castShadow = mesh.receiveShadow = true;
+  // Its own picture goes when it does; the wood is everyone's.
+  g.addEventListener('dispose', () => map.dispose());
+  return mesh;
 }
 
 /** How high the torches burn: 1 usually, more for a moment when the puzzle's done. */
-const flare = { value: 1 };
+export const flare = { value: 1 };
 
 /** Three nested tongues a torch, licked about in the shader. */
 function flames(at: THREE.Vector3[]) {
@@ -151,10 +181,10 @@ function flames(at: THREE.Vector3[]) {
 }
 
 /** Painted barkcloth pennants along the crossbeam. */
-function bunting(z: number) {
-  const g = new Geo(), tones = [0xf0deb4, 0xb33a20, 0xf0deb4, 0x14707a];
-  for (let i = 0; i < 13; i++) {
-    const x = -1.02 + i * 0.17, f = tones[i % 4], h = i % 2 ? 0.17 : 0.21;
+function bunting(z: number, wide: number) {
+  const g = new Geo(), tones = [0xf0deb4, 0xb33a20, 0xf0deb4, 0x14707a], n = 2 * Math.floor((wide / 2 + 0.22) / 0.17) + 1;
+  for (let i = 0; i < n; i++) {
+    const x = (i - (n - 1) / 2) * 0.17, f = tones[i % 4], h = i % 2 ? 0.17 : 0.21;
     const hang = (p: THREE.Vector3) => Math.max(0, 2.36 - p.y) * 0.13;
     g.tris([x - 0.075, 2.365, z + 0.02, x, 2.365 - h, z + 0.02, x + 0.075, 2.365, z + 0.02], f, { sway: hang });
     g.tris([x - 0.035, 2.35, z + 0.022, x, 2.35 - h * 0.5, z + 0.022, x + 0.035, 2.35, z + 0.022], i % 2 ? 0xf0deb4 : 0x2a1a10, { sway: hang });

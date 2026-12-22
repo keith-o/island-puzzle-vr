@@ -18,8 +18,9 @@ describe('stores', () => {
   it('keeps times on the headset', async () => {
     const m = new Map<string, string>();
     const s = new LocalStore({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) });
-    await s.add({ name: 'Ana', ms: 61234.6 });
-    expect(await s.list()).toEqual([{ name: 'Ana', ms: 61235 }]);
+    await s.add('whale-36', { name: 'Ana', ms: 61234.6 });
+    expect(await s.list('whale-36')).toEqual([{ name: 'Ana', ms: 61235 }]);
+    expect(await s.list('vonu-20')).toEqual([]); // Each puzzle has its own.
   });
   it('talks to Supabase, and says when it failed', async () => {
     const calls: [string, RequestInit][] = [];
@@ -28,12 +29,12 @@ describe('stores', () => {
       calls.push([u, i]);
       return new Response(i.method ? null : '[{"name":"Bo","ms":5}]', { status: i.method ? status : 200 });
     }) as typeof fetch);
-    await s.add({ name: ' Bo ', ms: 61000.4 });
+    await s.add('whale-36', { name: ' Bo ', ms: 61000.4 });
     expect(calls[0][0]).toBe('https://x.test/rest/v1/island_puzzle_scores');
-    expect(JSON.parse(calls[0][1].body as string)).toEqual({ puzzle: 'vonu-20', name: 'Bo', ms: 61000 });
-    expect(await s.list()).toEqual([{ name: 'Bo', ms: 5 }]);
+    expect(JSON.parse(calls[0][1].body as string)).toEqual({ puzzle: 'whale-36', name: 'Bo', ms: 61000 });
+    expect(await s.list('whale-36')).toEqual([{ name: 'Bo', ms: 5 }]);
     status = 500;
-    await expect(s.add({ name: 'Bo', ms: 1 })).rejects.toThrow('500');
+    await expect(s.add('whale-36', { name: 'Bo', ms: 1 })).rejects.toThrow('500');
   });
 });
 

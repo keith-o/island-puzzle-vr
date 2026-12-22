@@ -1,14 +1,14 @@
-import { PUZZLE } from './tuning';
+import { ShapeUtils, Vector2 } from 'three';
 import { between, rng } from './rng';
 
 /**
- * How the board is sawn up. Every shared edge is made once and used by both neighbors (one of them reversed), so the
+ * How a board is sawn up: here into a grid, and in cut-free.ts into any shape at all. Every shared edge is made once and used by both neighbors (one of them reversed), so the
  * pieces always meet exactly. Coordinates are in meters; a piece's own outline is centered on its cell.
  */
 export type P2 = [number, number];
 export type Side = 'bottom' | 'right' | 'top' | 'left';
 
-interface Knob {
+export interface Knob {
   /** Where along the edge (0..1), which way it bulges (+1: left of the edge's direction). */
   t: number;
   dir: 1 | -1;
@@ -33,22 +33,37 @@ export interface SideShape {
   reach: number;
 }
 
+/** What the game needs to know of a piece, however it was cut. */
 export interface PieceCut {
   index: number;
-  col: number;
-  row: number; // 0 at the bottom
-  /** The cell's center on the board, from the board's bottom left corner. */
+  /** Its middle on the board, from the board's bottom left corner. */
   center: P2;
   /** Counterclockwise, seen from the front. */
   outline: P2[];
+  /** Its collision shape: convex outlines, to be given the piece's thickness. */
+  blocks: P2[][];
+  /** The pieces it's joined to. */
+  neighbors: number[];
+  /** Whether the edge of the opening holds it up from below. */
+  grounded: boolean;
+}
+
+export interface GridPiece extends PieceCut {
+  col: number;
+  row: number; // 0 at the bottom
   /** The cell's corners without tabs: bottom left, bottom right, top right, top left. */
   corners: [P2, P2, P2, P2];
   sides: Record<Side, SideShape>;
 }
 
-const { cols, rows, cell } = PUZZLE;
+export interface Grid {
+  cols: number;
+  rows: number;
+  cell: number;
+  seed: number;
+}
 
-function trace(a: P2, b: P2, knob: Knob | null): P2[] {
+export function trace(a: P2, b: P2, knob: Knob | null): P2[] {
   if (!knob) return [a, b];
   const dx = b[0] - a[0], dy = b[1] - a[1];
   const len = Math.hypot(dx, dy);
@@ -82,7 +97,7 @@ function trace(a: P2, b: P2, knob: Knob | null): P2[] {
   return pts;
 }
 
-export function cutBoard(seed: number = PUZZLE.seed): PieceCut[] {
+export function cutGrid({ cols, rows, cell, seed }: Grid): GridPiece[] {
   const r = rng(seed);
   const wobble = 0.013;
   const corner: P2[][] = [];
@@ -116,7 +131,7 @@ export function cutBoard(seed: number = PUZZLE.seed): PieceCut[] {
       ? { bulge: e.knob.dir === outward ? 1 : -1, t: e.knob.t, half: e.knob.rx, reach: e.knob.out + e.knob.ry }
       : { bulge: 0, t: 0.5, half: 0, reach: 0 };
 
-  const pieces: PieceCut[] = [];
+  const pieces: GridPiece[] = [];
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const bottom = across[row][col], top = across[row + 1][col];
@@ -129,15 +144,21 @@ export function cutBoard(seed: number = PUZZLE.seed): PieceCut[] {
       ];
       const center: P2 = [(col + 0.5) * cell, (row + 0.5) * cell];
       const local = ([x, y]: P2): P2 => [x - center[0], y - center[1]];
-      pieces.push({
-        index: row * cols + col,
+      const index = row * cols + col;
+      const piece: GridPiece = {
+        index,
         col,
         row,
         center,
         outline: loop.map(local),
         corners: [local(corner[row][col]), local(corner[row][col + 1]), local(corner[row + 1][col + 1]), local(corner[row + 1][col])],
         sides: { bottom: side(bottom, -1), top: side(top, 1), left: side(left, 1), right: side(right, -1) },
-      });
+        blocks: [],
+        neighbors: [col > 0 && index - 1, col + 1 < cols && index + 1, row > 0 && index - cols, row + 1 < rows && index + cols].filter((n) => n !== false),
+        grounded: row === 0,
+      };
+      piece.blocks = gridBlocks(piece, cell);
+      pieces.push(piece);
     }
   }
   return pieces;
@@ -167,10 +188,10 @@ export function signedDistance(poly: P2[], x: number, y: number): number {
 }
 
 /**
- * The piece's collision shape: convex blocks (as flat outlines, to be given the piece's thickness), with real gaps
- * where the sockets are. Laid out on the cell as a unit square and bent to its true corners.
+ * A grid piece's collision shape, with real gaps where the sockets are. Laid out on the cell as a unit square and bent
+ * to its true corners.
  */
-export function blocks(p: PieceCut): P2[][] {
+function gridBlocks(p: GridPiece, cell: number): P2[][] {
   const [bl, br, tr, tl] = p.corners;
   const warp = (u: number, v: number): P2 => [
     (1 - v) * ((1 - u) * bl[0] + u * br[0]) + v * ((1 - u) * tl[0] + u * tr[0]),
@@ -196,4 +217,55 @@ export function blocks(p: PieceCut): P2[][] {
   if (left.bulge > 0) { const { g, d } = tab(left); add(-d, 0, g[0], g[1]); }
   if (right.bulge > 0) { const { g, d } = tab(right); add(1, 1 + d, g[0], g[1]); }
   return out;
+}
+
+/** Drop the points of a closed outline that a coarser one wouldn't miss, by no more than `slack`. */
+export function simplified(poly: P2[], slack: number): P2[] {
+  const keep = (from: number, to: number): number[] => {
+    const [ax, ay] = poly[from], [bx, by] = poly[to % poly.length];
+    const len = Math.hypot(bx - ax, by - ay) || 1e-9;
+    let far = 0, at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const d = Math.abs((poly[i][0] - ax) * (by - ay) - (poly[i][1] - ay) * (bx - ax)) / len;
+      if (d > far) (far = d), (at = i);
+    }
+    return far > slack ? [...keep(from, at), ...keep(at, to)] : [from];
+  };
+  // Start from two points far apart, so neither end of the walk is arbitrary.
+  let half = 0, best = 0;
+  poly.forEach(([x, y], i) => {
+    const d = Math.hypot(x - poly[0][0], y - poly[0][1]);
+    if (d > best) (best = d), (half = i);
+  });
+  return [...keep(0, half), ...keep(half, poly.length)].map((i) => poly[i]);
+}
+
+/** Any outline, holes and all, as few convex ones: cut into triangles, then joined up again wherever that stays convex. */
+export function convexParts(outline: P2[], holes: P2[][] = []): P2[][] {
+  const all = [outline, ...holes].flat();
+  const v = (l: P2[]) => l.map(([x, y]) => new Vector2(x, y));
+  const turn = (a: number, b: number, c: number) => (all[b][0] - all[a][0]) * (all[c][1] - all[a][1]) - (all[b][1] - all[a][1]) * (all[c][0] - all[a][0]);
+  let parts = ShapeUtils.triangulateShape(v(outline), holes.map(v)).map(([a, b, c]) => (turn(a, b, c) > 0 ? [a, b, c] : [a, c, b]));
+  const convex = (l: number[]) => l.every((_, i) => turn(l[i], l[(i + 1) % l.length], l[(i + 2) % l.length]) > -1e-7);
+  const join = (p: number[], q: number[]): number[] | null => {
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[(i + 1) % p.length], j = q.findIndex((x, k) => x === b && q[(k + 1) % q.length] === a);
+      if (j < 0) continue;
+      const out = [...p.slice(i + 1), ...p.slice(0, i + 1), ...Array.from({ length: q.length - 2 }, (_, k) => q[(j + 2 + k) % q.length])];
+      return convex(out) ? out : null;
+    }
+    return null;
+  };
+  for (let again = true; again; ) {
+    again = false;
+    for (let i = 0; i < parts.length; i++)
+      for (let j = i + 1; j < parts.length; j++) {
+        const both = join(parts[i], parts[j]);
+        if (!both) continue;
+        parts[i] = both;
+        parts.splice(j--, 1);
+        again = true;
+      }
+  }
+  return parts.map((l) => l.map((i) => all[i]));
 }

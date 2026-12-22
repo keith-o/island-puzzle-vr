@@ -1,19 +1,25 @@
 # Island Puzzle
 
-A twenty-piece wooden puzzle, 1.6 m wide and standing upright, on a platform in a Fijian meadow. Made for Meta Quest
-headsets, in the browser (WebXR). Three.js, Rapier physics, Vite, TypeScript.
+Big wooden puzzles, standing upright on a platform in a Fijian meadow. Made for Meta Quest headsets, in the browser
+(WebXR). Three.js, Rapier physics, Vite, TypeScript.
+
+1. **Turtle:** 20 pieces, 1.6 m wide.
+2. **Canoe:** 32 pieces, 2.6 m wide.
+3. **Whale:** 36 pieces, no two alike, for a whale-shaped hole in a wall.
+
+Choose one on the web page (or add `?puzzle=2` to the address), or on the notice board beside the frame.
 
 ## Playing
 
 - **Pick up** a piece with grip or trigger, or by closing your bare hand. Use both hands to turn it more steadily.
 - **Line it up** square in front of its place. The opening catches it with a tick, and it can then only slide in and out.
 - **Push it straight in** until it thunks. Let go once it's well started and it glides the rest of the way.
-- Pieces need something to hang on: the sill, or a neighbor already in.
+- Pieces need something to hang on: the edge of the opening below, or a neighbor already in.
 - The clock starts at your first touch and stops when the last piece seats. It runs on real time, headset on or off.
 - Left stick walks and right stick turns. If you play sitting down you're raised to reach the top row, and dropped pieces
   come back to the table.
 
-Everyone gets the same cut, so times compare. The heap on the tables is shuffled each game.
+Everyone gets the same cut, so times compare, and each puzzle has its own leaderboard. The heap on the tables is shuffled each game.
 
 ## Running it
 
@@ -38,20 +44,23 @@ check that a time is honest: this is for friends. The board shows each name's be
 
 | | |
 |---|---|
-| `src/tuning.ts` | every size and feel number: piece count, weight, how forgiving the slots are |
-| `src/cut.ts` | how the board is sawn into pieces |
+| `src/levels.ts` | the puzzles: size, piece count, and the platform round each |
+| `src/tuning.ts` | the feel: weight, how forgiving the slots are |
+| `src/cut.ts`, `src/cut-free.ts` | sawing a board into a grid, or any outline into odd shapes |
+| `src/whale.ts` | the whale's outline |
 | `src/puzzle.ts` | physics, holding, sliding in, seating (no drawing, so the tests run it) |
-| `src/art.ts` | the picture |
+| `src/art/` | the pictures |
 | `src/world/` | platform, land and sea, sky, wildlife |
 | `src/turner.ts`, `src/boards.ts` | the hourglass timer; the notice, results and keyboard |
 | `src/leaderboard.ts` | shared and on-headset scores |
 
-If you change the cut or the picture, change `PUZZLE.id` in `src/tuning.ts` too, and the new puzzle gets its own board.
+If you change a puzzle's cut or picture, change its `id` in `src/levels.ts` too (and in `src/art/index.ts`), so old times
+aren't compared with new ones.
 
 `tools/shot.mjs` takes screenshots in headless Chrome, and with `tools/play.js` it plays a whole game in an emulated
 Quest 3 through real WebXR input (dev server running):
 
-    node tools/shot.mjs "/?emulate" out.png tools/play.js
+    node tools/shot.mjs "/?emulate&puzzle=1" out.png tools/play.js
 
 ## Credits
 

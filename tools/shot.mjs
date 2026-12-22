@@ -2,6 +2,7 @@
 // optional script in it, and saves screenshots.
 //   node tools/shot.mjs "/?view=heap" out.png ["js to run first"]
 // Set SITE to look at a published copy instead: SITE=https://name.github.io/repo node tools/shot.mjs ...
+// NOWAIT=1 runs the script without waiting for the game to be up, for looking at one module by itself.
 // The script may be async, and may call `await shot('name.png')` for pictures along the way.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,7 +53,7 @@ try {
   await send('Runtime.addBinding', { name: '__shot' });
   await send('Page.navigate', { url: `${process.env.SITE ?? 'https://localhost:5190'}${path}` });
   let ready = false;
-  for (let i = 0; i < 300 && !ready; i++) { await new Promise((r) => setTimeout(r, 100)); ready = await run('!!window.__ready'); }
+  for (let i = 0; i < (process.env.NOWAIT ? 5 : 300) && !ready; i++) { await new Promise((r) => setTimeout(r, 100)); ready = await run('!!window.__ready'); }
   if (!ready) { console.log('never became ready'); failed = true; }
   if (script) {
     const v = await run(`(async () => { const shot = (f) => new Promise((r) => { window.__shotDone = r; window.__shot(f); }); ${script} })()`);

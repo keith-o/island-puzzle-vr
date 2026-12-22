@@ -1,5 +1,3 @@
-import { PUZZLE } from './tuning';
-
 /**
  * Finishing times. With a Supabase project set in .env (see README) everyone shares one board; without one, times are
  * kept on this headset only, and the boards say so.
@@ -11,8 +9,9 @@ export interface Score {
 
 export interface ScoreStore {
   readonly shared: boolean;
-  list(): Promise<Score[]>;
-  add(score: Score): Promise<void>;
+  /** `puzzle` is the level's id: each has a board of its own. */
+  list(puzzle: string): Promise<Score[]>;
+  add(puzzle: string, score: Score): Promise<void>;
 }
 
 export const NAME_MAX = 12;
@@ -46,33 +45,33 @@ export class SupabaseStore implements ScoreStore {
     return res;
   }
 
-  async list() {
-    const res = await this.call(`?select=name,ms&puzzle=eq.${PUZZLE.id}&order=ms.asc&limit=300`);
+  async list(puzzle: string) {
+    const res = await this.call(`?select=name,ms&puzzle=eq.${puzzle}&order=ms.asc&limit=300`);
     return ranked((await res.json()) as Score[]);
   }
 
-  async add(score: Score) {
-    await this.call('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ puzzle: PUZZLE.id, name: cleanName(score.name), ms: Math.round(score.ms) }) });
+  async add(puzzle: string, score: Score) {
+    await this.call('', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ puzzle, name: cleanName(score.name), ms: Math.round(score.ms) }) });
   }
 }
 
 export class LocalStore implements ScoreStore {
   readonly shared = false;
-  private key = `island-puzzle:scores:${PUZZLE.id}`;
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage) {}
 
-  private read(): Score[] {
+  private key = (puzzle: string) => `island-puzzle:scores:${puzzle}`;
+  private read(puzzle: string): Score[] {
     try {
-      return JSON.parse(this.storage.getItem(this.key) ?? '[]');
+      return JSON.parse(this.storage.getItem(this.key(puzzle)) ?? '[]');
     } catch {
       return [];
     }
   }
-  async list() {
-    return ranked(this.read());
+  async list(puzzle: string) {
+    return ranked(this.read(puzzle));
   }
-  async add(score: Score) {
-    this.storage.setItem(this.key, JSON.stringify([...this.read(), { name: cleanName(score.name), ms: Math.round(score.ms) }]));
+  async add(puzzle: string, score: Score) {
+    this.storage.setItem(this.key(puzzle), JSON.stringify([...this.read(puzzle), { name: cleanName(score.name), ms: Math.round(score.ms) }]));
   }
 }
 

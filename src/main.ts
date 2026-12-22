@@ -7,13 +7,14 @@ import { Hands } from './hands';
 import { Input } from './input';
 import { openStore, placeOf } from './leaderboard';
 import { PieceView } from './pieces';
-import { Puzzle, initPhysics } from './puzzle';
-import { DECK, FRAME, PUZZLE, TABLE } from './tuning';
+import { Puzzle, initPhysics, type PuzzleEvents } from './puzzle';
+import { LEVELS, type Level } from './levels';
+import { DECK, FRAME } from './tuning';
 import { Turner } from './turner';
 import { makeWood } from './wood';
 import { wind } from './world/geo';
 import { makeLand } from './world/land';
-import { NOTICE, TIMER_POST, makePlatform } from './world/platform';
+import { NOTICE, flare, makePlatform, noticeAt, timerAt } from './world/platform';
 import { HAZE, SUN, makeSky } from './world/sky';
 import { Wildlife } from './world/wildlife';
 
@@ -65,9 +66,8 @@ scene.add(sun, sun.target);
 
 const wood = makeWood();
 await initPhysics();
-const platform = makePlatform(wood);
 const { land, grass } = makeLand();
-scene.add(platform.group, land);
+scene.add(land);
 
 const sound = new Sound();
 const wildlife = new Wildlife({ squawk: (at) => sound.squawk(at), flutter: (at) => sound.flutter(at) });
@@ -75,8 +75,6 @@ scene.add(wildlife.group);
 
 const eye = new THREE.Vector3(0, 1.6, 0), gaze = new THREE.Quaternion();
 const turner = new Turner(env);
-turner.root.position.copy(TIMER_POST);
-turner.root.rotation.y = Math.atan2(-TIMER_POST.x, 0.15 - TIMER_POST.z);
 scene.add(turner.root);
 
 const motes = new Motes();
@@ -89,11 +87,14 @@ const input = new Input(renderer, rig);
 const hands = new Hands(scene, input, rig);
 let finishedFor = -1; // seconds since the last piece went in; -1 while there's a puzzle to do
 let tumbling = 0; // seconds until the pieces may be touched
+let stirred = true; // something the sun casts a shadow of has moved
 
 const buzz = (k: number, ms: number, p: { holds: { hand: unknown }[]; pos: THREE.Vector3 }) => {
   for (const h of input.hands) if (p.holds.some((x) => x.hand === h) || h.palm.distanceTo(p.pos) < 0.3) h.pulse(k, ms);
 };
-const puzzle = new Puzzle({
+let level: Level = LEVELS[Number(params.get('puzzle')) - 1] ?? LEVELS[0];
+let puzzle: Puzzle, pieces: PieceView, platform: THREE.Group;
+const events: PuzzleEvents = {
   touch(hand, p) {
     clock.start();
     input[hand.side].pulse(0.18, 12);
@@ -112,7 +113,7 @@ const puzzle = new Puzzle({
   seat(p) {
     buzz(1, 90, p);
     sound.thunk(p.pos);
-    motes.dust(new THREE.Vector3(p.pos.x, p.pos.y, FRAME.front + 0.01), PUZZLE.cell / 2);
+    motes.dust(new THREE.Vector3(p.pos.x, p.pos.y, FRAME.front + 0.01), level.cell / 2);
   },
   knock(p, speed) {
     sound.knock(p.pos, speed);
@@ -126,24 +127,22 @@ const puzzle = new Puzzle({
     wildlife.startle();
     void fetchBoard();
   },
-});
-puzzle.settle();
-const pieces = new PieceView(puzzle, wood);
-scene.add(pieces.group);
+};
 
 // --- the boards ------------------------------------------------------------------------------------------------------
 
 const store = openStore();
 let board: BoardState = { scores: [], shared: store.shared, status: 'loading' };
-const notice = new Notice(NOTICE.w, NOTICE.h);
-notice.mesh.position.copy(NOTICE.at);
-notice.mesh.rotation.y = NOTICE.yaw;
-scene.add(notice.mesh);
+const notice = new Notice(scene, NOTICE.w, NOTICE.h, {
+  choose: (l) => goTo(l),
+  running: () => clock.running,
+  click: (at) => sound.click(at),
+});
 
 const remembered = 'island-puzzle:name';
 const results = new Results(scene, {
   async save(name) {
-    await store.add({ name, ms: clock.ms });
+    await store.add(level.id, { name, ms: clock.ms });
     localStorage.setItem(remembered, name);
     await fetchBoard();
   },
@@ -154,22 +153,37 @@ const results = new Results(scene, {
     clock.reset();
     puzzle.scatter();
   },
+  next: () => goTo(LEVELS[LEVELS.indexOf(level) + 1]),
   click: (at) => sound.click(at),
 });
 
 async function fetchBoard() {
+  const { id } = level;
+  let got: BoardState;
   try {
-    board = { scores: await store.list(), shared: store.shared, status: 'ready' };
+    got = { scores: await store.list(id), shared: store.shared, status: 'ready' };
   } catch (e) {
     console.warn('Leaderboard:', e);
-    board = { ...board, status: 'failed' };
+    got = { ...board, status: 'failed' };
   }
-  notice.draw(board);
+  if (id !== level.id) return; // Gone on to another puzzle in the meantime.
+  board = got;
+  notice.show(level, board);
   results.setBoard(board, placeOf(clock.ms, board.scores));
   drawPage();
 }
 
+const tabs = LEVELS.map((l, i) => {
+  const b = document.createElement('button');
+  b.textContent = `${i + 1} ${l.name}`;
+  b.onclick = () => l !== level && !clock.running && goTo(l);
+  document.getElementById('levels')!.append(b);
+  return b;
+});
+
 function drawPage() {
+  tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(LEVELS[i] === level)));
+  document.getElementById('about')!.textContent = `${level.about} The clock starts when you first touch a piece and stops when the last one slides home.`;
   const list = document.getElementById('times')!;
   list.replaceChildren(
     ...board.scores.slice(0, 10).map((s) => {
@@ -181,21 +195,89 @@ function drawPage() {
     }),
   );
   document.getElementById('note')!.textContent =
-    board.status === 'failed' ? 'Couldn’t reach the leaderboard.' : !board.scores.length ? 'No times yet. Set the first one.' : board.shared ? '' : 'Kept on this device only.';
+    board.status === 'failed' ? 'Couldn’t reach the leaderboard.' : board.status === 'loading' ? 'Fetching times…' : !board.scores.length ? 'No times yet. Set the first one.' : board.shared ? '' : 'Kept on this device only.';
 }
-notice.draw(board);
-void fetchBoard();
+
+// --- one puzzle at a time --------------------------------------------------------------------------------------------
+
+/** Take down the puzzle that's up, platform and all, and put up another. */
+function build(next: Level) {
+  if (puzzle) {
+    scene.remove(platform, pieces.group);
+    platform.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat()) m.dispose();
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+    });
+    pieces.dispose();
+    puzzle.free();
+  }
+  level = next;
+  const sitting = puzzle?.returnFromDeck ?? false;
+  puzzle = new Puzzle(level, events);
+  puzzle.returnFromDeck = sitting;
+  puzzle.settle();
+  pieces = new PieceView(puzzle, wood);
+  platform = makePlatform(level, wood);
+  scene.add(platform, pieces.group);
+  const post = timerAt(level);
+  turner.root.position.copy(post);
+  turner.root.rotation.y = Math.atan2(-post.x, 0.15 - post.z);
+  notice.mesh.position.copy(noticeAt(level));
+  notice.mesh.rotation.y = level.notice.yaw;
+  notice.mesh.updateMatrixWorld();
+  wildlife.arrange(level.deck);
+  clock.reset();
+  finishedFor = -1;
+  tumbling = 0;
+  stirred = true;
+  board = { scores: [], shared: store.shared, status: 'loading' };
+  notice.show(level, board);
+  drawPage();
+  void fetchBoard();
+}
+
+/** Black, close round your eyes, while one puzzle is swapped for another. */
+const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: 0, side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+veil.renderOrder = 999;
+veil.frustumCulled = veil.visible = false;
+camera.add(veil);
+let going: { to: Level; t: number; there: boolean } | null = null;
+function goTo(to: Level) {
+  if (going) return;
+  results.hide();
+  going = { to, t: 0, there: false };
+}
+function travel(dt: number) {
+  if (!going) return;
+  going.t += Math.min(dt, 0.05); // However long the building takes, the light comes up slowly.
+  if (!going.there && going.t > 0.32) {
+    build(going.to);
+    going.there = true;
+    going.t = 0;
+    // The tables have moved: don't leave anyone standing in one.
+    if (renderer.xr.isPresenting && !free(eye.x, eye.z)) (rig.position.x -= eye.x), (rig.position.z -= eye.z);
+  }
+  veil.material.opacity = going.there ? 1 - going.t / 0.45 : Math.min(1, going.t / 0.25);
+  if (going.there && going.t > 0.45) going = null;
+  veil.visible = !!going;
+}
 
 // --- getting about ---------------------------------------------------------------------------------------------------
 
 let snapped = false, settledIn = 0;
+/** Room to stand: on the deck, in front of the frame, and not in a table. */
+const free = (x: number, z: number) => {
+  const { inner, length, z: mid } = level.table;
+  return Math.abs(x) < level.deck - 0.25 && z < DECK.front - 0.25 && z > FRAME.front + 0.3 && !(Math.abs(x) > inner - 0.1 && Math.abs(z - mid) < length / 2 + 0.12);
+};
 /** Left stick walks (never through the tables or off the deck), right stick turns in steps. */
 function locomotion(dt: number) {
   const s = input.left.stick;
   if (Math.hypot(s.x, s.y) > 0.18) {
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(gaze).setY(0).normalize(), right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const step = fwd.multiplyScalar(-s.y).addScaledVector(right, s.x).multiplyScalar(1.3 * dt);
-    const free = (x: number, z: number) => Math.abs(x) < DECK.x - 0.25 && z < DECK.front - 0.25 && z > FRAME.front + 0.3 && !(Math.abs(x) > TABLE.inner - 0.1 && Math.abs(z - TABLE.z) < TABLE.length / 2 + 0.12);
     if (free(eye.x + step.x, eye.z) || !free(eye.x, eye.z)) rig.position.x += step.x;
     if (free(eye.x, eye.z + step.z) || !free(eye.x, eye.z)) rig.position.z += step.z;
   }
@@ -281,7 +363,6 @@ addEventListener('resize', () => {
 // --- every frame -----------------------------------------------------------------------------------------------------
 
 let last = performance.now(), frames = 0, frozen: { eye: THREE.Vector3; at: THREE.Vector3 } | null = null;
-let stirred = true;
 
 /** If the headset can't keep up, thin the grass and redraw shadows less often, a step at a time. Nothing in the game changes. */
 const pace = { time: 0, frames: 0, step: 0, settling: 4 };
@@ -323,8 +404,9 @@ function frame(now: number) {
   input.update();
   if (renderer.xr.isPresenting) locomotion(dt), keepUp(dt);
 
+  travel(dt);
   tumbling = Math.max(0, tumbling - dt);
-  puzzle.live = tumbling === 0 && finishedFor < 0;
+  puzzle.live = tumbling === 0 && finishedFor < 0 && !going;
   hands.read(puzzle, dt);
   puzzle.update(dt, input.hands);
   hands.follow(puzzle);
@@ -333,16 +415,17 @@ function frame(now: number) {
   if (finishedFor >= 0) {
     const was = finishedFor;
     finishedFor += dt;
-    platform.flare.value = 1 + 1.3 * Math.exp(-finishedFor / 2.5) * Math.min(1, finishedFor * 6);
+    flare.value = 1 + 1.3 * Math.exp(-finishedFor / 2.5) * Math.min(1, finishedFor * 6);
     // First the finished picture, then the board.
-    if (was < 3.2 && finishedFor >= 3.2) {
+    if (was < 3.2 && finishedFor >= 3.2 && !going) {
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(gaze);
-      results.show(clock.ms, placeOf(clock.ms, board.scores), localStorage.getItem(remembered) ?? '', board, eye, Math.atan2(-fwd.x, -fwd.z));
+      results.show(level, clock.ms, placeOf(clock.ms, board.scores), localStorage.getItem(remembered) ?? '', board, eye, Math.atan2(-fwd.x, -fwd.z));
     }
-  } else platform.flare.value = 1;
+  } else flare.value = 1;
 
   turner.update(clock.ms, clock.running, dt);
   results.update(dt, input.hands);
+  notice.update(dt, results.open || going ? [] : input.hands.filter((h) => !puzzle.heldBy(h)));
   wildlife.update(dt, eye, eye);
   motes.update(dt);
   sound.update(dt, eye, gaze);
@@ -354,6 +437,7 @@ function frame(now: number) {
   renderer.render(scene, camera);
 }
 
+build(level);
 await hands.load();
 await readyButton();
 renderer.setAnimationLoop(frame);
@@ -364,7 +448,10 @@ requestAnimationFrame(() => requestAnimationFrame(() => {
 
 // For the console and tools/shot.mjs.
 (window as any).__game = {
-  THREE, renderer, scene, puzzle, clock, input, results, wildlife, sound, rig, camera, turner,
+  THREE, renderer, scene, clock, input, results, notice, goTo,
+  get puzzle() { return puzzle; },
+  get level() { return level; },
+  wildlife, sound, rig, camera, turner,
   look: (e: number[], a: number[]) => (frozen = { eye: new THREE.Vector3(...e), at: new THREE.Vector3(...a) }),
   /** Put every piece but `left` home at once. */
   fill(left = 0) {

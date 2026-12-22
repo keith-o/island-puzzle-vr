@@ -1,5 +1,5 @@
 // Plays a whole game in the emulated headset, through real WebXR input: run it with
-//   node tools/shot.mjs "/?emulate" out.png tools/play.js
+//   node tools/shot.mjs "/?emulate&puzzle=1" out.png tools/play.js
 // MODE is 'controller' or 'hand' (set window.__mode first to change it); pictures go to window.__shots.
 const g = __game, xr = __xr, { THREE } = g, dir = window.__shots ?? '/tmp', mode = window.__mode ?? 'controller';
 const V = (...a) => new THREE.Vector3(...a), Q = () => new THREE.Quaternion();
@@ -80,18 +80,24 @@ const place = async (piece, pics) => {
   }
   return piece.state === 'seated';
 };
-const count = window.__count ?? 20;
+const count = window.__count ?? g.puzzle.pieces.length;
 let placed = 0;
 if (window.__left) g.fill(window.__left);
-for (const piece of g.puzzle.pieces.slice(0, count)) {
-  if (piece.state === 'seated') continue;
+// In an order that always has something to hang the next one on.
+const todo = new Set(g.puzzle.pieces.filter((p) => p.state !== 'seated'));
+while (todo.size && placed < count) {
+  const piece = [...todo].find((p) => p.cut.grounded || p.cut.neighbors.some((n) => g.puzzle.pieces[n].state === 'seated')) ?? [...todo][0];
+  todo.delete(piece);
+  // Go and stand by it if it's out of reach from the middle, as anyone would.
+  const near = (x, z) => { xr.position.set(x, 1.62, z); };
+  near(Math.sign(piece.pos.x) * Math.min(0.5, Math.abs(piece.pos.x)), Math.max(-0.3, Math.min(1.2, piece.pos.z)));
   if (await place(piece, placed === 1)) placed++;
   else log.push(`piece ${piece.cut.index} left ${piece.state}`);
 }
 log.push(`on the deck: ${g.puzzle.pieces.filter((p) => p.state === 'loose' && p.pos.y < 0.5).map((p) => p.cut.index)}`);
 log.push(`placed ${placed}, fumbles ${fumbles}, seated ${g.puzzle.seated}, clock ${(g.clock.ms / 1000).toFixed(2)} s, running ${g.clock.running}`);
 if (lost.length) log.push(`torn loose: ${lost.join(' | ')}`);
-if (count < 20 || window.__buildOnly) return log.join('\n');
+if (count < g.puzzle.pieces.length || window.__buildOnly) return log.join('\n');
 put('right', V(0.3, 1.1, -0.1), Q());
 await tick(60);
 await shot(`${dir}/${mode}-5-done.png`);
@@ -136,6 +142,13 @@ await press('Save');
 await tick(30);
 await shot(`${dir}/${mode}-9-saved.png`);
 log.push(`saved: ${JSON.stringify(g.results.board.scores)}`);
+if (window.__next) {
+  await press('Next puzzle');
+  await tick(200);
+  log.push(`next: ${g.level.id}, ${g.puzzle.pieces.length} pieces, seated ${g.puzzle.seated}, clock ${g.clock.ms}, times ${JSON.stringify(g.notice.board.scores)}, standing ${xr.position.x.toFixed(2)} ${xr.position.z.toFixed(2)}`);
+  await shot(`${dir}/${mode}-10-next.png`);
+  return log.join('\n');
+}
 await press('Play again');
 await tick(170);
 log.push(`again: seated ${g.puzzle.seated}, clock ${g.clock.ms}, board open ${g.results.open}, lost ${g.puzzle.pieces.filter((p) => p.pos.y < 0.7).length}`);

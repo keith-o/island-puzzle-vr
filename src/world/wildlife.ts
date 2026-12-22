@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { between, pick, rng } from '../rng';
+import { LEVELS } from '../levels';
 import { DECK } from '../tuning';
 import { Geo } from './geo';
 import { groundAt } from './land';
@@ -146,6 +147,14 @@ class Flier {
   /** Perched birds mostly watch the platform. */
   private facing(p: THREE.Vector3) {
     return Math.atan2(-p.x, -p.z) + between(this.r, -0.7, 0.7);
+  }
+  /** Its perch has been moved: go with it. */
+  settle() {
+    this.path = null;
+    this.at = this.to;
+    const o = this.bird.root;
+    o.position.copy(this.perches[this.at]);
+    o.rotation.set(0, this.facing(o.position), 0);
   }
   startle() {
     this.wait = Math.min(this.wait, between(this.r, 0, 0.7));
@@ -399,6 +408,9 @@ class Crab {
   }
 }
 
+/** Half the first platform's width, which everything here was placed for. */
+const FIRST = LEVELS[0].deck;
+
 export class Wildlife {
   readonly group = new THREE.Group();
   private fliers: Flier[] = [];
@@ -409,15 +421,18 @@ export class Wildlife {
   private frigate = frigates();
   private butterflies = swallowtails();
   private t = 40;
+  private perches: THREE.Vector3[];
+  /** How much wider than the first platform this one is. */
+  private wider = 0;
   private flutter: { home: THREE.Vector3; phase: number; size: number }[] = [];
 
   constructor(calls: Calls) {
-    const r = rng(5), X = DECK.x - 0.08;
+    const r = rng(5), X = FIRST - 0.08;
     // Post tops, the crossbeam, and a few boughs at the meadow's edge.
-    const perches = [
+    const perches = (this.perches = [
       [-X, 1.02, DECK.back + 0.08], [X, 1.02, DECK.back + 0.08], [X, 1.02, 0.75], [-X, 1.02, 0.75], [0.85, 1.02, DECK.front - 0.08],
       [-0.55, 2.48, -1.11], [0.35, 2.48, -1.11], [0.72, 2.48, -1.11],
-    ].map((p) => new THREE.Vector3(...(p as [number, number, number])));
+    ].map((p) => new THREE.Vector3(...(p as [number, number, number]))));
     const taken = new Set<number>();
     for (const at of [1, 5, 6, 3]) {
       const b = new Bird(LORY, 1.25);
@@ -434,7 +449,7 @@ export class Wildlife {
     this.iguana.root.scale.setScalar(1.35);
     // Two crabs on the deck, keeping to its edges and under things; three in the grass.
     const deck = () => pick(r, [[-0.4, -1.75], [0.7, -1.8], [-1.9, -0.9], [1.95, -0.85], [1.25, 0.2], [-1.25, 0.1], [-1.95, 1.4], [1.9, 1.5], [0.2, 1.65]]);
-    for (let i = 0; i < 2; i++) this.crabs.push(new Crab(() => { const [x, z] = deck(); return new THREE.Vector3(x + between(r, -0.12, 0.12), 0, z + between(r, -0.1, 0.1)); }, 1.25, i ? 0x8a3f5c : 0xb85a32));
+    for (let i = 0; i < 2; i++) this.crabs.push(new Crab(() => { const [x, z] = deck(); return new THREE.Vector3(x + (Math.abs(x) > 1 ? Math.sign(x) * this.wider : 0) + between(r, -0.12, 0.12), 0, z + between(r, -0.1, 0.1)); }, 1.25, i ? 0x8a3f5c : 0xb85a32));
     for (let i = 0; i < 3; i++) {
       const a0 = [2.4, -2.2, 1.4][i];
       this.crabs.push(new Crab(() => { const a = a0 + between(r, -0.4, 0.4), d = between(r, 3.6, 5.2), x = Math.sin(a) * d, z = Math.cos(a) * d; return new THREE.Vector3(x, groundAt(x, z) + 0.02, z); }, 1.5, 0x7a4668));
@@ -445,6 +460,15 @@ export class Wildlife {
       this.flutter.push({ home: new THREE.Vector3(Math.sin(a) * d, between(r, 0.5, 1.7), -Math.cos(a) * d), phase: r() * 50, size: between(r, 1.1, 1.5) });
     }
     this.update(0, new THREE.Vector3(), new THREE.Vector3(0, 1.6, 0));
+  }
+
+  /** Move everyone who lives on the platform's edges to suit how wide it is now (half its width). */
+  arrange(half: number) {
+    const by = half - FIRST - this.wider;
+    this.wider += by;
+    for (const p of this.perches) if (Math.abs(p.x) > 1) p.x += Math.sign(p.x) * by;
+    this.fliers.forEach((f) => f.settle());
+    this.iguana.root.position.x += by;
   }
 
   /** Everything that can fly, does. */

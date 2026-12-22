@@ -1,31 +1,15 @@
 /**
- * Every size and feel number in one place. Meters, seconds, radians. The deck is y = 0, the player starts at the
+ * The sizes and feel numbers that every puzzle shares. Meters, seconds, radians. The deck is y = 0, the player starts at the
  * origin facing -Z, and the puzzle's open face looks back at them along +Z.
  */
-export const PUZZLE = {
-  /** Which leaderboard this puzzle's times go on. Change it whenever the cut or the picture changes. */
-  id: 'vonu-20',
-  cols: 5,
-  rows: 4,
-  cell: 0.32,
-  /** How thick each piece is, which is also how far it has to slide in. */
-  thick: 0.1,
-  /** The cut is the same for everyone, so times can be compared. Only the scatter on the tables is random. */
-  seed: 20,
-} as const;
+/** How thick each piece is, which is also how far it has to slide in. */
+export const THICK = 0.1;
 
-export const BOARD = { w: PUZZLE.cols * PUZZLE.cell, h: PUZZLE.rows * PUZZLE.cell } as const;
-export const COUNT = PUZZLE.cols * PUZZLE.rows;
+/** The plane of the frame's mouth, and how stout its timbers are. */
+export const FRAME = { front: -1.15, beam: 0.13 } as const;
 
-export const FRAME = {
-  /** The bottom edge of the opening, and the plane of its mouth. */
-  sill: 0.52,
-  front: -1.15,
-  beam: 0.13,
-} as const;
-
-export const TABLE = { inner: 0.76, depth: 0.96, length: 1.72, z: 0.18, top: 0.72 } as const;
-export const DECK = { x: 2.35, back: -2.05, front: 1.95, ground: -0.95 } as const;
+/** The platform, but for its width, which goes with the puzzle (levels.ts). */
+export const DECK = { back: -2.05, front: 1.95, ground: -0.95 } as const;
 
 export const FEEL = {
   /** Your hand picks up a piece whose surface is within this of the palm. */

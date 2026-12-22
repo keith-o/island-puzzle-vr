@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { formatTime } from './clock';
 import type { Hand } from './input';
 import { NAME_MAX, cleanName, type Score } from './leaderboard';
+import { LEVELS, type Level } from './levels';
 
 /**
- * Everything written: the notice board on its posts, and the results board that comes up in front of you when you finish,
- * with its buttons and keyboard. Buttons work by poking them with a finger or by pointing and pulling the trigger
+ * Everything written: the notice board on its posts, where you choose a puzzle, and the results board that comes up in
+ * front of you when you finish one, with its keyboard. Buttons work by poking them with a finger or by pointing and pulling the trigger
  * (or pinching).
  */
 const SERIF = 'Palatino, "Palatino Linotype", "Noto Serif", serif';
@@ -61,6 +62,121 @@ function paper(c: CanvasRenderingContext2D, w: number, h: number) {
   c.strokeRect(38, 38, w - 76, h - 76);
 }
 
+/** The buttons on a panel, and the hands that work them. */
+class Works {
+  list: Button[] = [];
+  /** Seconds until they'll answer again. */
+  cool = 0;
+  private glow: THREE.Mesh;
+  private rays: Record<'left' | 'right', THREE.Mesh>;
+  private dots: Record<'left' | 'right', THREE.Mesh>;
+  private was = { left: 1, right: 1 };
+
+  /** `shy`: only show where a hand is pointing when it's at a button. */
+  constructor(scene: THREE.Scene, private root: THREE.Object3D, private p: Panel, private click: (at: THREE.Vector3) => void, private shy = false) {
+    this.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false }));
+    this.glow.position.z = 0.0015;
+    this.root.add(this.glow);
+    const ray = () => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0022, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshBasicMaterial({ color: 0xfff1c9, transparent: true, opacity: 0.65 }));
+      scene.add(m);
+      return m;
+    };
+    const dot = () => {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(0.006, 16), new THREE.MeshBasicMaterial({ color: 0xa93520 }));
+      this.root.add(m);
+      return m;
+    };
+    this.rays = { left: ray(), right: ray() };
+    this.dots = { left: dot(), right: dot() };
+    this.hide();
+  }
+
+  hide() {
+    this.glow.visible = false;
+    for (const s of ['left', 'right'] as const) this.rays[s].visible = this.dots[s].visible = false;
+  }
+
+  draw() {
+    const c = this.p.ctx;
+    for (const b of this.list) {
+      const key = b.kind === 'key';
+      c.beginPath();
+      c.roundRect(b.x, b.y, b.w, b.h, key ? 14 : 22);
+      c.fillStyle = b.off ? '#c9b48c' : b.kind === 'main' ? RED : key ? '#fff5da' : TEAL;
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = b.off ? '#a8946c' : INK;
+      c.stroke();
+      c.fillStyle = key ? INK : CREAM;
+      c.textAlign = 'center';
+      c.font = `700 ${key ? 48 : 46}px ${SERIF}`;
+      c.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 16);
+    }
+  }
+
+  /** Press a button by its label, for the tests. */
+  press(label: string) {
+    const b = this.list.find((q) => q.label === label);
+    if (b && !b.off) b.act();
+    return !!b;
+  }
+
+  update(dt: number, hands: Hand[]) {
+    const { px: W, py: H } = this.p;
+    this.cool -= dt;
+    const inv = this.root.matrixWorld.clone().invert(), half = [this.p.w / 2, this.p.h / 2];
+    const find = (x: number, y: number) => {
+      const px = (x / this.p.w + 0.5) * W, py = (0.5 - y / this.p.h) * H;
+      return this.list.find((b) => !b.off && px >= b.x - 4 && px <= b.x + b.w + 4 && py >= b.y - 4 && py <= b.y + b.h + 4);
+    };
+    let lit: Button | undefined;
+    for (const hand of hands) {
+      const ray = this.rays[hand.side], dot = this.dots[hand.side];
+      ray.visible = dot.visible = false;
+      if (!hand.connected) continue;
+      // A fingertip close to the board pokes; from farther off, the hand points.
+      const tip = hand.probes[1].clone().applyMatrix4(inv), z0 = this.was[hand.side];
+      this.was[hand.side] = tip.z;
+      const over = Math.abs(tip.x) < half[0] + 0.03 && Math.abs(tip.y) < half[1] + 0.03;
+      if (over && tip.z < 0.09 && tip.z > -0.08) {
+        const b = find(tip.x, tip.y);
+        lit ??= b;
+        if (b && z0 > 0.004 && tip.z <= 0.004) this.hit(b, hand);
+        continue;
+      }
+      const o = hand.rayFrom.clone().applyMatrix4(inv), d = hand.rayDir.clone().transformDirection(inv);
+      const k = -o.z / d.z;
+      if (o.z < 0 || d.z > -0.05) continue;
+      const x = o.x + d.x * k, y = o.y + d.y * k;
+      if (Math.abs(x) > half[0] || Math.abs(y) > half[1]) continue;
+      const b = find(x, y);
+      if (this.shy && !b) continue;
+      dot.visible = ray.visible = true;
+      dot.position.set(x, y, 0.003);
+      const end = new THREE.Vector3(x, y, 0).applyMatrix4(this.root.matrixWorld);
+      ray.position.copy(hand.rayFrom);
+      ray.lookAt(end);
+      ray.scale.set(1, 1, hand.rayFrom.distanceTo(end));
+      lit ??= b;
+      if (b && hand.pressDown) this.hit(b, hand);
+    }
+    this.glow.visible = !!lit;
+    if (lit) {
+      this.glow.position.set(((lit.x + lit.w / 2) / W - 0.5) * this.p.w, (0.5 - (lit.y + lit.h / 2) / H) * this.p.h, 0.0015);
+      this.glow.scale.set((lit.w / W) * this.p.w, (lit.h / H) * this.p.h, 1);
+    }
+  }
+
+  private hit(b: Button, hand: Hand) {
+    if (this.cool > 0) return;
+    this.cool = 0.1;
+    hand.pulse(0.5, 25);
+    this.click(hand.probes[1]);
+    b.act();
+  }
+}
+
 function rows(c: CanvasRenderingContext2D, board: readonly Score[], x: number, y: number, w: number, step: number, count: number, mine: string | null, size: number) {
   board.slice(0, count).forEach((s, i) => {
     const by = y + i * step, me = mine !== null && s.name.toLowerCase() === mine.toLowerCase();
@@ -87,27 +203,79 @@ const emptyLine = (b: BoardState) => (b.status === 'loading' ? 'Fetching timesâ€
 
 export class Notice {
   private p: Panel;
+  private works: Works;
   readonly mesh: THREE.Mesh;
-  constructor(w: number, h: number) {
+  private board: BoardState = { scores: [], shared: true, status: 'loading' };
+  private level: Level = LEVELS[0];
+  /** The puzzle asked for while a run is on: it takes a second press to give the run up. */
+  private asked: Level | null = null;
+  private forget = 0;
+
+  /** `running`: is there a run to lose? */
+  constructor(scene: THREE.Scene, w: number, h: number, private act: { choose(level: Level): void; running(): boolean; click(at: THREE.Vector3): void }) {
     this.p = new Panel(w, h, 1024, Math.round((1024 * h) / w), true);
     this.mesh = this.p.mesh;
     this.mesh.receiveShadow = true;
+    this.works = new Works(scene, this.mesh, this.p, act.click, true);
+    scene.add(this.mesh);
   }
-  draw(b: BoardState) {
-    const { ctx: c, px: w, py: h } = this.p;
+
+  show(level: Level, b: BoardState) {
+    if (level !== this.level) this.asked = null;
+    this.level = level;
+    this.board = b;
+    this.draw();
+  }
+
+  private choose(l: Level) {
+    if (this.act.running() && this.asked !== l) {
+      this.asked = l;
+      this.forget = 5;
+      return this.draw();
+    }
+    this.asked = null;
+    this.draw();
+    this.act.choose(l);
+  }
+
+  press(label: string) {
+    return this.works.press(label);
+  }
+  get buttons() {
+    return this.works.list;
+  }
+
+  /** `free`: the hands with nothing in them. */
+  update(dt: number, free: Hand[]) {
+    if (this.asked && (this.forget -= dt) < 0) (this.asked = null), this.draw();
+    this.works.hide();
+    this.works.update(dt, free);
+  }
+
+  private draw() {
+    const { ctx: c, px: w, py: h } = this.p, b = this.board;
     paper(c, w, h);
     c.textAlign = 'center';
     c.fillStyle = RED;
-    c.font = `700 92px ${SERIF}`;
-    c.fillText('Island Puzzle', w / 2, 158);
+    c.font = `700 88px ${SERIF}`;
+    c.fillText('Island Puzzle', w / 2, 146);
     c.fillStyle = INK;
-    c.font = `400 46px ${SERIF}`;
-    ['Line a piece up with its place,', 'then push it straight in.', 'The clock starts at your first touch.'].forEach((t, i) => c.fillText(t, w / 2, 262 + i * 60));
+    c.font = `400 42px ${SERIF}`;
+    ['Line a piece up with its place,', 'then push it straight in.', 'The clock starts at your first touch.'].forEach((t, i) => c.fillText(t, w / 2, 226 + i * 54));
+    const wide = 270, gap = 24, x0 = (w - LEVELS.length * (wide + gap) + gap) / 2;
+    this.works.list = LEVELS.map((l, i) => ({
+      x: x0 + i * (wide + gap), y: 386, w: wide, h: 100, label: this.asked === l ? 'Sure?' : `${i + 1} ${l.name}`, kind: l === this.level ? 'main' : 'plain', act: () => this.choose(l),
+    }));
+    this.works.draw();
+    c.textAlign = 'center';
+    c.fillStyle = this.asked ? RED : INK;
+    c.font = `italic 400 38px ${SERIF}`;
+    c.fillText(this.asked ? 'Press again to give up this run.' : `${this.level.count} pieces`, w / 2, 540);
     c.fillStyle = TEAL;
-    c.font = `700 56px ${SERIF}`;
-    c.fillText('Fastest times', w / 2, 526);
-    if (b.scores.length) rows(c, b.scores, 100, 610, w - 200, 74, 8, null, 52);
-    else (c.fillStyle = INK), (c.font = `italic 400 40px ${SERIF}`), c.fillText(emptyLine(b), w / 2, 610);
+    c.font = `700 54px ${SERIF}`;
+    c.fillText('Fastest times', w / 2, 636);
+    if (b.scores.length) rows(c, b.scores, 100, 714, w - 200, 70, 7, null, 50);
+    else (c.fillStyle = INK), (c.font = `italic 400 40px ${SERIF}`), c.fillText(emptyLine(b), w / 2, 714);
     if (!b.shared) (c.textAlign = 'center'), (c.fillStyle = INK), (c.font = `italic 400 32px ${SERIF}`), c.fillText('Kept on this headset only', w / 2, h - 62);
     this.p.done();
   }
@@ -116,6 +284,7 @@ export class Notice {
 export interface ResultsActions {
   save(name: string): Promise<void>;
   again(): void;
+  next(): void;
   click(at: THREE.Vector3): void;
 }
 
@@ -124,12 +293,8 @@ const W = 1280, H = 1000;
 export class Results {
   readonly root = new THREE.Group();
   private p = new Panel(0.86, (0.86 * H) / W, W, H, false);
-  private buttons: Button[] = [];
-  private glow: THREE.Mesh;
-  private rays: Record<'left' | 'right', THREE.Mesh>;
-  private dots: Record<'left' | 'right', THREE.Mesh>;
-  private was = { left: 1, right: 1 };
-  private cool = 0;
+  private works: Works;
+  private level: Level = LEVELS[0];
   private appear = 0;
   private ms = 0;
   private place = 1;
@@ -145,21 +310,7 @@ export class Results {
     const back = new THREE.Mesh(new THREE.BoxGeometry(0.9, (0.86 * H) / W + 0.04, 0.02), new THREE.MeshLambertMaterial({ color: 0x5f432b }));
     back.position.z = -0.012;
     this.root.add(back);
-    this.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.35, depthWrite: false, toneMapped: false }));
-    this.glow.position.z = 0.0015;
-    this.root.add(this.glow);
-    const ray = () => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0022, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshBasicMaterial({ color: 0xfff1c9, transparent: true, opacity: 0.65 }));
-      scene.add(m);
-      return m;
-    };
-    const dot = () => {
-      const m = new THREE.Mesh(new THREE.CircleGeometry(0.006, 16), new THREE.MeshBasicMaterial({ color: 0xa93520 }));
-      this.root.add(m);
-      return m;
-    };
-    this.rays = { left: ray(), right: ray() };
-    this.dots = { left: dot(), right: dot() };
+    this.works = new Works(scene, this.root, this.p, act.click);
     scene.add(this.root);
     this.hide();
   }
@@ -168,8 +319,9 @@ export class Results {
     return this.root.visible;
   }
 
-  show(ms: number, place: number, name: string, board: BoardState, eye: THREE.Vector3, yaw: number) {
-    Object.assign(this, { ms, place, name, board, saved: null, typing: false, message: '', busy: false, cool: 0.6, appear: 0 });
+  show(level: Level, ms: number, place: number, name: string, board: BoardState, eye: THREE.Vector3, yaw: number) {
+    Object.assign(this, { level, ms, place, name, board, saved: null, typing: false, message: '', busy: false, appear: 0 });
+    this.works.cool = 0.6;
     this.root.visible = true;
     // Within a hand's reach, a little under eye level, tipped up to face you.
     this.root.position.set(eye.x - Math.sin(yaw) * 0.62, Math.max(0.95, eye.y - 0.28), eye.z - Math.cos(yaw) * 0.62);
@@ -178,7 +330,7 @@ export class Results {
   }
   hide() {
     this.root.visible = false;
-    for (const s of ['left', 'right'] as const) this.rays[s].visible = this.dots[s].visible = false;
+    this.works.hide();
   }
   setBoard(b: BoardState, place: number) {
     this.board = b;
@@ -216,31 +368,18 @@ export class Results {
   private draw() {
     const c = this.p.ctx;
     paper(c, W, H);
-    this.buttons = [];
+    this.works.list = [];
     c.textAlign = 'center';
     if (this.typing) this.drawKeys(c);
     else this.drawTimes(c);
-    for (const b of this.buttons) {
-      const key = b.kind === 'key';
-      c.beginPath();
-      c.roundRect(b.x, b.y, b.w, b.h, key ? 14 : 22);
-      c.fillStyle = b.off ? '#c9b48c' : b.kind === 'main' ? RED : key ? '#fff5da' : TEAL;
-      c.fill();
-      c.lineWidth = 4;
-      c.strokeStyle = b.off ? '#a8946c' : INK;
-      c.stroke();
-      c.fillStyle = key ? INK : CREAM;
-      c.textAlign = 'center';
-      c.font = `700 ${key ? 48 : 46}px ${SERIF}`;
-      c.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 16);
-    }
+    this.works.draw();
     this.p.done();
   }
 
   private drawTimes(c: CanvasRenderingContext2D) {
     c.fillStyle = INK;
     c.font = `400 44px ${SERIF}`;
-    c.fillText('Your time', W / 2, 118);
+    c.fillText(`${this.level.name}: your time`, W / 2, 118);
     c.fillStyle = RED;
     c.font = `700 142px ${SERIF}`;
     c.fillText(formatTime(this.ms), W / 2, 252);
@@ -255,8 +394,12 @@ export class Results {
     if (this.board.scores.length) rows(c, this.board.scores, 250, 468, W - 500, 57, 6, this.saved, 42);
     else (c.fillStyle = INK), (c.font = `italic 400 38px ${SERIF}`), c.fillText(emptyLine(this.board), W / 2, 480);
     if (!this.board.shared) (c.textAlign = 'center'), (c.fillStyle = INK), (c.font = `italic 400 30px ${SERIF}`), c.fillText('Kept on this headset only', W / 2, 816);
-    if (!this.saved) this.buttons.push({ x: 150, y: 836, w: 470, h: 100, label: 'Add my name', kind: 'main', act: () => ((this.typing = true), this.draw()) });
-    this.buttons.push({ x: this.saved ? 405 : 660, y: 836, w: 470, h: 100, label: 'Play again', kind: 'plain', act: () => this.act.again() });
+    const choices: Omit<Button, 'x' | 'y' | 'w' | 'h'>[] = [];
+    if (!this.saved) choices.push({ label: 'Add my name', kind: 'main', act: () => ((this.typing = true), this.draw()) });
+    choices.push({ label: 'Play again', kind: 'plain', act: () => this.act.again() });
+    if (this.level !== LEVELS[LEVELS.length - 1]) choices.push({ label: 'Next puzzle', kind: this.saved ? 'main' : 'plain', act: () => this.act.next() });
+    const w = choices.length > 2 ? 340 : 440, gap = 30, x0 = (W - choices.length * (w + gap) + gap) / 2;
+    choices.forEach((b, i) => this.works.list.push({ ...b, x: x0 + i * (w + gap), y: 836, w, h: 100 }));
   }
 
   private drawKeys(c: CanvasRenderingContext2D) {
@@ -277,75 +420,26 @@ export class Results {
     const k = 104, gap = 10, y0 = 348;
     ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'].forEach((row, r) => {
       const n = row.length + (r === 2 ? 1.6 : 0), x0 = (W - n * (k + gap) + gap) / 2;
-      [...row].forEach((ch, i) => this.buttons.push({ x: x0 + i * (k + gap), y: y0 + r * (k + gap), w: k, h: k, label: ch, kind: 'key', act: () => this.type(ch) }));
-      if (r === 2) this.buttons.push({ x: x0 + row.length * (k + gap), y: y0 + r * (k + gap), w: k * 1.65, h: k, label: 'Delete', kind: 'key', act: () => ((this.name = this.name.slice(0, -1)), this.draw()) });
+      [...row].forEach((ch, i) => this.works.list.push({ x: x0 + i * (k + gap), y: y0 + r * (k + gap), w: k, h: k, label: ch, kind: 'key', act: () => this.type(ch) }));
+      if (r === 2) this.works.list.push({ x: x0 + row.length * (k + gap), y: y0 + r * (k + gap), w: k * 1.65, h: k, label: 'Delete', kind: 'key', act: () => ((this.name = this.name.slice(0, -1)), this.draw()) });
     });
-    this.buttons.push({ x: 345, y: y0 + 3 * (k + gap), w: 590, h: 92, label: 'Space', kind: 'key', act: () => this.name && !this.name.endsWith(' ') && this.type(' ') });
-    this.buttons.push({ x: 150, y: 812, w: 400, h: 112, label: 'Back', kind: 'plain', act: () => ((this.typing = false), (this.message = ''), this.draw()) });
-    this.buttons.push({ x: 730, y: 812, w: 400, h: 112, label: 'Save', kind: 'main', off: !cleanName(this.name) || this.busy, act: () => void this.save() });
+    this.works.list.push({ x: 345, y: y0 + 3 * (k + gap), w: 590, h: 92, label: 'Space', kind: 'key', act: () => this.name && !this.name.endsWith(' ') && this.type(' ') });
+    this.works.list.push({ x: 150, y: 812, w: 400, h: 112, label: 'Back', kind: 'plain', act: () => ((this.typing = false), (this.message = ''), this.draw()) });
+    this.works.list.push({ x: 730, y: 812, w: 400, h: 112, label: 'Save', kind: 'main', off: !cleanName(this.name) || this.busy, act: () => void this.save() });
   }
 
-  /** Press a button by its label, for the tests. */
   press(label: string) {
-    const b = this.buttons.find((q) => q.label === label);
-    if (b && !b.off) b.act();
-    return !!b;
+    return this.works.press(label);
+  }
+  get buttons() {
+    return this.works.list;
   }
 
   update(dt: number, hands: Hand[]) {
     if (!this.open) return;
-    this.cool -= dt;
     this.appear = Math.min(1, this.appear + dt / 0.45);
-    const e = 1 - (1 - this.appear) ** 3;
-    this.root.scale.setScalar(0.6 + 0.4 * e);
+    this.root.scale.setScalar(0.6 + 0.4 * (1 - (1 - this.appear) ** 3));
     this.root.updateMatrixWorld();
-    const inv = this.root.matrixWorld.clone().invert(), half = [this.p.w / 2, this.p.h / 2];
-    const find = (x: number, y: number) => {
-      const px = (x / this.p.w + 0.5) * W, py = (0.5 - y / this.p.h) * H;
-      return this.buttons.find((b) => !b.off && px >= b.x - 4 && px <= b.x + b.w + 4 && py >= b.y - 4 && py <= b.y + b.h + 4);
-    };
-    let lit: Button | undefined;
-    for (const hand of hands) {
-      const ray = this.rays[hand.side], dot = this.dots[hand.side];
-      ray.visible = dot.visible = false;
-      if (!hand.connected) continue;
-      // A fingertip close to the board pokes; from farther off, the hand points.
-      const tip = hand.probes[1].clone().applyMatrix4(inv), z0 = this.was[hand.side];
-      this.was[hand.side] = tip.z;
-      const over = Math.abs(tip.x) < half[0] + 0.03 && Math.abs(tip.y) < half[1] + 0.03;
-      if (over && tip.z < 0.09 && tip.z > -0.08) {
-        const b = find(tip.x, tip.y);
-        lit ??= b;
-        if (b && z0 > 0.004 && tip.z <= 0.004) this.hit(b, hand);
-        continue;
-      }
-      const o = hand.rayFrom.clone().applyMatrix4(inv), d = hand.rayDir.clone().transformDirection(inv);
-      const k = -o.z / d.z;
-      if (o.z < 0 || d.z > -0.05) continue;
-      const x = o.x + d.x * k, y = o.y + d.y * k;
-      if (Math.abs(x) > half[0] || Math.abs(y) > half[1]) continue;
-      dot.visible = ray.visible = true;
-      dot.position.set(x, y, 0.003);
-      const end = new THREE.Vector3(x, y, 0).applyMatrix4(this.root.matrixWorld);
-      ray.position.copy(hand.rayFrom);
-      ray.lookAt(end);
-      ray.scale.set(1, 1, hand.rayFrom.distanceTo(end));
-      const b = find(x, y);
-      lit ??= b;
-      if (b && hand.pressDown) this.hit(b, hand);
-    }
-    this.glow.visible = !!lit;
-    if (lit) {
-      this.glow.position.set(((lit.x + lit.w / 2) / W - 0.5) * this.p.w, (0.5 - (lit.y + lit.h / 2) / H) * this.p.h, 0.0015);
-      this.glow.scale.set((lit.w / W) * this.p.w, (lit.h / H) * this.p.h, 1);
-    }
-  }
-
-  private hit(b: Button, hand: Hand) {
-    if (this.cool > 0) return;
-    this.cool = 0.1;
-    hand.pulse(0.5, 25);
-    this.act.click(hand.probes[1]);
-    b.act();
+    this.works.update(dt, hands);
   }
 }

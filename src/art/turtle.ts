@@ -1,28 +1,10 @@
-import { between, rng } from './rng';
+import { CREAM, DEEP, FOREST, INK, LEAF, OCHRE, RED, SAND, SKY, TEAL, paint, poly, wave, weather, type Ctx } from './kit';
 
 /**
  * The picture on the puzzle, an original: a sea turtle (vonu, in Fijian) swimming up out of the surf, under a big sun, past volcanic
  * islands, in a border of printed-barkcloth shapes. Painted in a few flat colors with dark carved lines. Nothing in it
  * is symmetrical, so every piece shows where it belongs and which way is up.
  */
-const INK = '#21140d', CREAM = '#f1dfb6', OCHRE = '#dd9430', RED = '#b33a20', TEAL = '#14707a', DEEP = '#0c4652', LEAF = '#5b8a3a', FOREST = '#2f5a35', SAND = '#e7c27d', SKY = '#79b9b0';
-
-type Ctx = CanvasRenderingContext2D;
-
-const poly = (c: Ctx, pts: [number, number][]) => {
-  c.beginPath();
-  pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-  c.closePath();
-};
-const paint = (c: Ctx, fill: string, line = 9) => {
-  c.fillStyle = fill;
-  c.fill();
-  if (line) {
-    c.strokeStyle = INK;
-    c.lineWidth = line;
-    c.stroke();
-  }
-};
 
 function sun(c: Ctx, x: number, y: number) {
   c.save();
@@ -66,32 +48,6 @@ function islands(c: Ctx, sea: number) {
   // The small one, far right.
   poly(c, [[1560, sea], [1650, sea - 90], [1720, sea - 100], [1790, sea - 170], [1850, sea - 120], [1960, sea]]);
   paint(c, FOREST, 9);
-}
-
-function wave(c: Ctx, y: number, amp: number, n: number, shift: number, fill: string, foam: string, w: number) {
-  const step = w / n;
-  c.beginPath();
-  c.moveTo(-100, 2100);
-  for (let i = -2; i <= n + 1; i++) {
-    const x = i * step + shift;
-    c.lineTo(x, y + amp * 0.55);
-    c.bezierCurveTo(x + step * 0.35, y + amp * 0.5, x + step * 0.42, y - amp * 0.8, x + step * 0.82, y - amp * 0.55);
-    c.bezierCurveTo(x + step * 1.06, y - amp * 0.4, x + step * 1.0, y + amp * 0.22, x + step * 0.8, y + amp * 0.06);
-    c.bezierCurveTo(x + step * 0.74, y + amp * 0.35, x + step * 0.86, y + amp * 0.55, x + step, y + amp * 0.55);
-  }
-  c.lineTo(w + 100, 2100);
-  c.closePath();
-  paint(c, fill, 10);
-  for (let i = -2; i <= n + 1; i++) {
-    const x = i * step + shift;
-    c.beginPath();
-    c.moveTo(x + step * 0.2, y + amp * 0.75);
-    c.bezierCurveTo(x + step * 0.45, y + amp * 0.55, x + step * 0.5, y - amp * 0.3, x + step * 0.78, y - amp * 0.3);
-    c.strokeStyle = foam;
-    c.lineWidth = amp * 0.13;
-    c.lineCap = 'round';
-    c.stroke();
-  }
 }
 
 function turtle(c: Ctx) {
@@ -265,14 +221,9 @@ function border(c: Ctx, w: number, h: number, b: number) {
   c.stroke();
 }
 
-/** Paint the picture into the top left w by h of a canvas, over wood. (Laid out for 2048 by 1638.) */
-export function drawArt(c: Ctx, w: number, h: number, wood: HTMLCanvasElement) {
-  c.save();
-  c.beginPath();
-  c.rect(0, 0, w, h);
-  c.clip();
-  c.scale(w / 2048, w / 2048);
-  const W = 2048, H = (h * 2048) / w, sea = 900;
+/** 2048 by 1638 units. */
+export function drawTurtle(c: Ctx, W: number, H: number, wood: HTMLCanvasElement) {
+  const sea = 900;
   // Sky in flat bands, warming to the horizon.
   [[0, SKY], [330, '#a9c7a0'], [560, '#e0c987'], [740, '#e6a758']].forEach(([y, f]) => {
     c.fillStyle = f as string;
@@ -345,14 +296,5 @@ export function drawArt(c: Ctx, w: number, h: number, wood: HTMLCanvasElement) {
   }
   border(c, W, H, 118);
 
-  // The wood under the paint: grain through every color, and paint worn off in flecks along it.
-  c.globalCompositeOperation = 'multiply';
-  for (let y = 0; y < H; y += 768) for (let x = 0; x < W; x += 1024) c.drawImage(wood, x, y, 1024, 768);
-  c.globalCompositeOperation = 'source-over';
-  const r = rng(77);
-  for (let i = 0; i < 900; i++) {
-    c.fillStyle = `rgba(214, 170, 112, ${between(r, 0.2, 0.75)})`;
-    c.fillRect(r() * W, r() * H, between(r, 6, 60), between(r, 1, 3.5));
-  }
-  c.restore();
+  weather(c, W, H, wood);
 }
