@@ -31,6 +31,11 @@ interface Plumage {
   wing: number;
   wingTip: number;
   tail: number;
+  /** The paler margin of each wing and tail feather. */
+  edge: number;
+  thigh: number;
+  iris: number;
+  ring: number;
   bill: number;
   hooked: boolean;
 }
@@ -39,13 +44,37 @@ const LORY: Plumage = {
   // Scarlet below, green above, a purple belly, and a bright green shawl across the nape.
   body: (p, n, c) => c.set(n.y > 0.25 && p.z < 0.045 ? (p.z > 0.01 ? 0x8fd63a : 0x1f8a36) : p.z < -0.035 ? 0x3b1f6e : 0xd31a26),
   head: (p, n, c) => c.set(p.y > 0.008 && n.y > 0.1 ? 0x24123f : 0xd31a26),
-  wing: 0x1f8f3a, wingTip: 0x0d4d2c, tail: 0x2c9a3c, bill: 0xf08a1c, hooked: true,
+  wing: 0x1f8f3a, wingTip: 0x0d4d2c, tail: 0x2c9a3c, edge: 0x63c24a, thigh: 0x3b1f6e, iris: 0xe8842a, ring: 0x3a1420, bill: 0xf08a1c, hooked: true,
 };
 const DOVE: Plumage = {
   body: (_p, _n, c) => c.set(0xff7a0a),
   head: (_p, _n, c) => c.set(0xb7a52a),
-  wing: 0xff7a0a, wingTip: 0xe85f06, tail: 0xf06c08, bill: 0x4f8f5a, hooked: false,
+  wing: 0xff7a0a, wingTip: 0xe85f06, tail: 0xf06c08, edge: 0xffa63c, thigh: 0xff8a1c, iris: 0xfff6d8, ring: 0x2c5a3c, bill: 0x3f8a5c, hooked: false,
 };
+
+type V3 = [number, number, number];
+
+/** One feather: a rounded blade from root to tip, paler round its margin. `at` places a point along it and across it. */
+function feather(g: Geo, at: (along: number, across: number, lift: number) => V3, main: number, edge: number) {
+  const shape = [[0, 0.45], [0.3, 0.85], [0.65, 1], [0.88, 0.72], [1, 0.12]];
+  for (const [k, lift, tone] of [[1, 0, edge], [0.7, 0.0005, main]] as const) {
+    const pts: number[] = [];
+    for (let i = 0; i + 1 < shape.length; i++) {
+      const [a, w] = shape[i], [b, v] = shape[i + 1], e = k < 1 ? 0.95 : 1;
+      const q = [at(a * e, -w * k, lift), at(a * e, w * k, lift), at(b * e, v * k, lift), at(b * e, -v * k, lift)];
+      pts.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+    }
+    g.tris(pts, tone);
+  }
+}
+
+/** An eye that catches the light: skin round it, iris, pupil and a glint. */
+function eye(g: Geo, s: number, [x, y, z]: V3, r: number, ring: number, iris: number) {
+  g.ball([s * (x - r * 0.35), y, z], [r * 0.8, r * 1.22, r * 1.22], ring, 10);
+  g.ball([s * x, y, z], [r * 0.75, r, r], iris, 10);
+  g.ball([s * (x + r * 0.42), y, z + r * 0.1], [r * 0.45, r * 0.62, r * 0.62], 0x0d0806, 10);
+  g.ball([s * (x + r * 0.8), y + r * 0.3, z + r * 0.32], r * 0.17, 0xffffff, 6);
+}
 
 /** A bird about 20 cm long, facing +Z, feet at the origin. Wings are drawn twice, folded and open, and one set is hidden. */
 class Bird {
@@ -68,32 +97,65 @@ class Bird {
     };
     const body = new Geo();
     body.loft([[0, 0.035, -0.085, 0.004, 0.004], [0, 0.047, -0.06, 0.022, 0.02], [0, 0.056, -0.025, 0.036, 0.034], [0, 0.064, 0.012, 0.039, 0.038], [0, 0.074, 0.042, 0.032, 0.032], [0, 0.088, 0.064, 0.021, 0.021], [0, 0.096, 0.074, 0.004, 0.004]], f.body, 14);
-    // Tail feathers in a shallow fan.
-    for (const s of [-1, 0, 1]) body.tris([s * 0.006 - 0.01, 0.044, -0.06, s * 0.006 + 0.01, 0.044, -0.06, s * 0.02, 0.012, -0.155], s ? f.tail : f.wingTip);
-    for (const s of [-1, 1]) body.pole({ x: s * 0.014, y: 0.03, z: 0.002 }, { x: s * 0.016, y: 0.002, z: 0.008 }, 0.0035, 0.003, 0x6b5a4a, 5), body.ball([s * 0.016, 0.003, 0.012], [0.006, 0.004, 0.013], 0x6b5a4a, 6);
+    // Tail feathers in a shallow fan, the middle ones longest and on top.
+    for (const k of [-2, 2, -1, 1, 0]) {
+      const len = 0.102 - Math.abs(k) * 0.011, a = k * 0.13, top = 0.0012 * (2 - Math.abs(k));
+      feather(body, (t, w, up) => [k * 0.004 + Math.sin(a) * len * t + w * 0.0095 * Math.cos(a), 0.047 - 0.034 * t + top + up, -0.058 - Math.cos(a) * len * t], k ? f.tail : f.wingTip, f.edge);
+    }
+    for (const s of [-1, 1]) {
+      const x = s * 0.0155, grey = 0x5f5048;
+      body.ball([s * 0.015, 0.036, 0.004], [0.0095, 0.014, 0.0115], f.thigh, 9);
+      body.pole({ x: s * 0.015, y: 0.028, z: 0.004 }, { x, y: 0.005, z: 0.004 }, 0.0034, 0.0027, grey, 6);
+      for (const [dx, dz] of [[-0.007, 0.017], [0, 0.021], [0.007, 0.017], [0, -0.013]]) {
+        body.pole({ x, y: 0.005, z: 0.004 }, { x: x + dx, y: 0.0035, z: 0.004 + dz }, 0.0028, 0.0021, grey, 5);
+        body.pole({ x: x + dx, y: 0.0035, z: 0.004 + dz }, { x: x + dx * 1.25, y: 0, z: 0.004 + dz * 1.28 }, 0.0017, 0.0004, 0x1d1613, 4);
+      }
+    }
     mesh(body, this.pitch);
     const head = new Geo();
     head.ball([0, 0.012, 0.01], [0.0235, 0.0235, 0.027], f.head, 12);
-    if (f.hooked) head.loft([[0, 0.016, 0.032, 0.009, 0.01], [0, 0.012, 0.044, 0.007, 0.009], [0, 0.003, 0.049, 0.004, 0.005], [0, -0.005, 0.047, 0.001, 0.001]], f.bill, 8);
-    else head.add(new THREE.ConeGeometry(0.005, 0.022, 6), f.bill, { at: [0, 0.009, 0.045], turn: [Math.PI / 2, 0, 0] });
-    for (const s of [-1, 1]) head.ball([s * 0.0205, 0.0165, 0.02], 0.0048, 0xf2a03a, 8), head.ball([s * 0.0225, 0.0168, 0.0212], 0.0034, 0x100a08, 8);
+    if (f.hooked) {
+      head.loft([[0, 0.016, 0.03, 0.0095, 0.0105], [0, 0.014, 0.04, 0.0082, 0.0095], [0, 0.007, 0.048, 0.0056, 0.0066], [0, -0.002, 0.0505, 0.003, 0.004], [0, -0.009, 0.0475, 0.0008, 0.0008]], (p, _n, c) => c.set(f.bill).lerp(C(0xffc45a), Math.max(0, p.y * 40)), 10);
+      head.loft([[0, 0, 0.026, 0.007, 0.006], [0, -0.003, 0.036, 0.005, 0.0045], [0, -0.0035, 0.042, 0.0012, 0.001]], 0xc9680f, 8);
+      for (const s of [-1, 1]) head.ball([s * 0.004, 0.0215, 0.0365], 0.0013, 0x4a1a08, 5);
+    } else {
+      head.loft([[0, 0.011, 0.03, 0.0062, 0.0062], [0, 0.01, 0.04, 0.0042, 0.0042], [0, 0.009, 0.049, 0.0038, 0.0038], [0, 0.006, 0.056, 0.0008, 0.0008]], f.bill, 8);
+      head.ball([0, 0.014, 0.036], [0.0046, 0.003, 0.0055], 0x8fc79c, 7);
+    }
+    for (const s of [-1, 1]) eye(head, s, [0.0212, 0.0168, 0.0185], 0.0052, f.ring, f.iris);
     this.head.position.set(0, 0.09, 0.06);
     mesh(head, this.head);
     this.pitch.add(this.head);
     const fold = new Geo();
     for (const s of [-1, 1]) {
       const tone = (p: THREE.Vector3, _n: THREE.Vector3, c: THREE.Color) => c.set(f.wing).lerp(C(f.wingTip), Math.min(1, Math.max(0, -p.z * 9)));
-      fold.loft([[s * 0.026, 0.078, 0.046, 0.002, 0.006], [s * 0.037, 0.072, 0.02, 0.006, 0.021], [s * 0.036, 0.061, -0.03, 0.006, 0.02], [s * 0.022, 0.047, -0.08, 0.004, 0.012], [s * 0.01, 0.04, -0.115, 0.001, 0.002]], tone, 8);
+      const rings = [[0.026, 0.078, 0.046, 0.002, 0.006], [0.037, 0.072, 0.02, 0.006, 0.021], [0.036, 0.061, -0.03, 0.006, 0.02], [0.022, 0.047, -0.08, 0.004, 0.012], [0.01, 0.04, -0.115, 0.001, 0.002]];
+      fold.loft(rings.map(([x, y, z, w, h]) => [s * x, y, z, w, h]), tone, 10);
+      /** On the outside of the folded wing: along it from shoulder to tip, and across it from its lower edge (-1) to the back (1). */
+      const on = (u: number, v: number, out: number): V3 => {
+        const k = Math.min(3, Math.max(0, Math.floor(u * 4))), t = u * 4 - k;
+        const [x, y, z, w, h] = rings[k].map((a, i) => a + (rings[k + 1][i] - a) * t), q = Math.max(-1, Math.min(1, v));
+        return [s * (x + Math.max(0.001, w) * Math.sqrt(1 - q * q * 0.8) + out), y + Math.max(0.002, h) * v, z];
+      };
+      // Long flight feathers underneath, then two rows of shorter ones overlapping down from the shoulder.
+      for (let i = 0; i < 5; i++) feather(fold, (t, w, up) => on(0.46 + t * (0.5 - 0.035 * i), -0.62 + i * 0.32 + w * 0.24 - t * 0.12, 0.0008 + i * 0.0003 + up), f.wingTip, f.wing);
+      for (let i = 0; i < 4; i++) feather(fold, (t, w, up) => on(0.3 + t * 0.32, -0.66 + i * 0.44 + w * 0.27, 0.0026 + up), f.wing, f.edge);
+      for (let i = 0; i < 4; i++) feather(fold, (t, w, up) => on(0.13 + t * 0.27, -0.62 + i * 0.42 + w * 0.27, 0.0042 + up), f.wing, f.edge);
     }
     this.folded = mesh(fold, this.pitch);
     for (const s of [-1, 1]) {
-      const w = new Geo(), pts: number[] = [];
-      const lead = [[0, 0.035], [0.06, 0.048], [0.12, 0.03], [0.17, -0.012]], trail = [[0, -0.05], [0.055, -0.052], [0.11, -0.05], [0.17, -0.012]];
-      for (let i = 0; i < 3; i++) {
-        const a = lead[i], b = lead[i + 1], c = trail[i], d = trail[i + 1];
-        pts.push(s * a[0], 0, a[1], s * b[0], 0.004, b[1], s * c[0], 0, c[1], s * b[0], 0.004, b[1], s * d[0], 0, d[1], s * c[0], 0, c[1]);
+      const w = new Geo();
+      // Open: the arm, then flight feathers fanned from straight back at the body to nearly straight out at the tip.
+      for (let i = 0; i < 10; i++) {
+        const k = i / 9, x = 0.008 + 0.088 * k, a = 0.05 + 1.12 * k ** 1.7, len = 0.072 + 0.03 * k;
+        const z = 0.02 + 0.016 * Math.sin(k * Math.PI);
+        feather(w, (t, v, up) => [s * (x + Math.sin(a) * len * t + Math.cos(a) * v * 0.0098), 0.0012 * k + up + 0.008 * k * t, z - Math.cos(a) * len * t + Math.sin(a) * v * 0.0098], f.wingTip, f.wing);
       }
-      w.tris(pts, (p, _n, c) => c.set(f.wing).lerp(C(f.wingTip), Math.min(1, Math.abs(p.x) * 6)));
+      for (let i = 0; i < 7; i++) {
+        const k = i / 6, x = 0.004 + 0.09 * k, a = 0.05 + 0.75 * k;
+        feather(w, (t, v, up) => [s * (x + Math.sin(a) * 0.045 * t + Math.cos(a) * v * 0.0105), 0.0032 + up, 0.032 + 0.014 * Math.sin(k * Math.PI) - Math.cos(a) * 0.045 * t + Math.sin(a) * v * 0.0105], f.wing, f.edge);
+      }
+      w.loft([[0, 0, 0.03, 0.004, 0.008], [s * 0.05, 0.001, 0.046, 0.0035, 0.007], [s * 0.098, 0.001, 0.032, 0.002, 0.003]], f.wing, 7);
       const m = mesh(w, this.pitch);
       m.position.set(s * 0.022, 0.082, 0.012);
       this.wings.push(m);
@@ -266,13 +328,24 @@ function swallowtails() {
   g.loft([[0, 0, -0.022, 0.001, 0.001], [0, 0, -0.012, 0.0022, 0.0022], [0, 0, 0.004, 0.003, 0.003], [0, 0, 0.013, 0.0022, 0.0022], [0, 0, 0.018, 0.001, 0.001]], 0x1a1410, 6);
   const wing = (s: 1 | -1) => {
     // Black wings, a broad cream-yellow band, a little blue and a stub of tail behind.
-    const w = new Geo(), t = (q: number[], c: number) => w.tris(q.map((x, i) => (i % 3 === 0 ? s * x : x)), c);
-    t([0, 0, 0.01, 0.05, 0, 0.034, 0.042, 0, 0.004, 0, 0, 0.01, 0.042, 0, 0.004, 0, 0, -0.004], 0x17120f);
-    t([0, 0, -0.002, 0.036, 0, 0.0, 0.03, 0, -0.03, 0, 0, -0.002, 0.03, 0, -0.03, 0.008, 0, -0.03], 0x17120f);
-    t([0.024, 0, -0.026, 0.031, 0, -0.026, 0.03, 0, -0.045], 0x17120f);
-    t([0.02, 0.0006, 0.014, 0.036, 0.0006, 0.024, 0.031, 0.0006, 0.006, 0.02, 0.0006, 0.014, 0.031, 0.0006, 0.006, 0.02, 0.0006, 0.002], 0xf3e08a);
-    t([0.012, 0.0006, -0.004, 0.03, 0.0006, -0.002, 0.024, 0.0006, -0.014, 0.012, 0.0006, -0.004, 0.024, 0.0006, -0.014, 0.012, 0.0006, -0.015], 0xf3e08a);
-    t([0.014, 0.0006, -0.02, 0.026, 0.0006, -0.02, 0.022, 0.0006, -0.026], 0x3f8fd0);
+    const w = new Geo(), up = 0.0005;
+    /** A flat patch, fanned from its first point. */
+    const patch = (q: [number, number][], y: number, c: number) => {
+      for (let i = 1; i + 1 < q.length; i++) w.tris([q[0], q[i], q[i + 1]].flatMap(([x, z]) => [s * x, y, z]), c);
+    };
+    const row = (n: number, a: [number, number], b: [number, number], r0: number, r1: number, c: number, y: number) => {
+      for (let i = 0; i < n; i++) {
+        const k = i / (n - 1), x = a[0] + (b[0] - a[0]) * k, z = a[1] + (b[1] - a[1]) * k, q = r0 + (r1 - r0) * k;
+        patch(Array.from({ length: 7 }, (_, j) => [x + Math.cos((j / 7) * 6.283) * q, z + Math.sin((j / 7) * 6.283) * q]), y, c);
+      }
+    };
+    patch([[0, 0.004], [0, 0.011], [0.018, 0.027], [0.037, 0.037], [0.048, 0.037], [0.052, 0.031], [0.049, 0.021], [0.045, 0.01], [0.038, 0], [0.018, -0.003]], 0.0002, 0x17120f);
+    patch([[0, 0.003], [0.02, 0.001], [0.034, -0.002], [0.039, -0.011], [0.037, -0.021], [0.031, -0.028], [0.0315, -0.038], [0.029, -0.046], [0.0255, -0.045], [0.025, -0.037], [0.0235, -0.031], [0.014, -0.029], [0.006, -0.021]], 0, 0x17120f);
+    // Across the forewing a line of cream spots, running into one broad band behind; blue and red by the tail.
+    row(5, [0.0425, 0.029], [0.027, 0.004], 0.0021, 0.0043, 0xf3e08a, 0.0002 + up);
+    patch([[0.007, -0.003], [0.026, -0.003], [0.0285, -0.008], [0.024, -0.0135], [0.0085, -0.014]], up, 0xf3e08a);
+    row(3, [0.031, -0.0165], [0.018, -0.0225], 0.0022, 0.0022, 0x3f8fd0, up);
+    row(2, [0.0265, -0.0265], [0.033, -0.0225], 0.0014, 0.0014, 0xd9502a, up);
     return w.build();
   };
   return new Flock(g.build(), wing, 12, 0.001);
@@ -289,35 +362,66 @@ class Iguana {
   constructor() {
     const G = C(0x3fae49), D = C(0x1e6e33), W = C(0xe9f3dc), B = C(0xa9d97c);
     const skin = (p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color) => {
-      c.copy(D).lerp(G, 0.5 + 0.5 * n.y);
-      if (n.y < -0.45) c.copy(B);
-      const k = ((p.z + 1) * 13.5) % 1;
-      if (p.z < 0.12 && k < 0.13) c.copy(W);
-      else if (p.z < 0.12 && k < 0.2) c.set(0x174d28);
+      // Mottled like small scales, paler underneath; the bands bend back over its spine and fade out below.
+      const scale = Math.sin(p.z * 420 + Math.sin(p.y * 260) * 1.4) * Math.sin(p.y * 330 + p.x * 210);
+      c.copy(D).lerp(G, 0.55 + 0.42 * n.y + 0.13 * scale);
+      if (n.y < -0.3) c.lerp(B, Math.min(1, (-0.3 - n.y) * 3));
+      const k = ((p.z + 1 + 0.018 * Math.max(0, n.y)) * 11.5) % 1;
+      if (p.z < 0.1 && n.y > -0.55) {
+        if (k < 0.2) c.copy(W);
+        else if (k < 0.29 || k > 0.92) c.set(0x15502a);
+      }
     };
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     const g = new Geo();
     const rings: [number, number, number, number, number][] = [];
     // Tail tip to neck; the tail hangs over the post's side in a lazy curve.
-    for (let i = 0; i <= 44; i++) {
-      const z = -0.62 + (0.76 * i) / 44, t = Math.max(0, (-0.12 - z) / 0.5), w = z < -0.1 ? 0.024 * (1 - t) + 0.0025 : 0.024 + 0.016 * Math.sin(Math.min(1, (z + 0.1) / 0.22) * Math.PI);
+    for (let i = 0; i <= 110; i++) {
+      const z = -0.62 + (0.76 * i) / 110, t = Math.max(0, (-0.12 - z) / 0.5), w = z < -0.1 ? 0.024 * (1 - t) + 0.0025 : 0.024 + 0.016 * Math.sin(Math.min(1, (z + 0.1) / 0.22) * Math.PI);
       rings.push([0.13 * t * t * Math.sin(1 + t * 2.4), 0.042 - 0.03 * Math.min(1, t * 2) - 0.12 * t * t * t, z, w, w * 0.92]);
     }
     g.loft(rings, skin, 12);
-    for (let i = 0; i < 15; i++) {
-      const z = 0.13 - i * 0.021;
-      g.add(new THREE.ConeGeometry(0.003, 0.02 - i * 0.0007, 4), 0xcfe8b0, { at: [0, 0.079 - Math.max(0, i - 6) * 0.0022, z], turn: [-0.45, 0, 0] });
+    for (let i = 0; i < 30; i++) {
+      const z = 0.135 - i * 0.0125, k = i / 29;
+      g.add(new THREE.ConeGeometry(0.0028, 0.021 * (1 - 0.72 * k), 4), 0xd9ecba, { at: [0, 0.082 - Math.max(0, k - 0.3) * 0.026, z], turn: [-0.5, 0, 0] });
     }
-    for (const s of [-1, 1]) for (const [z, k] of [[0.09, 1], [-0.07, -1]]) {
-      g.tube([new THREE.Vector3(s * 0.025, 0.045, z), new THREE.Vector3(s * 0.068, 0.05, z - 0.012 * k), new THREE.Vector3(s * 0.075, 0.006, z + 0.022 * k)], 0.0085, (_p, n, c) => c.copy(D).lerp(G, 0.5 + 0.5 * n.y), 7, 8);
-      for (const t of [-1, 0, 1]) g.pole({ x: s * 0.075, y: 0.005, z: z + 0.022 * k }, { x: s * (0.082 + 0.004 * t), y: 0.003, z: z + 0.052 + t * 0.012 }, 0.003, 0.0012, 0x2d7a3a, 4);
+    // Legs bent out from the body and back in, feet clasping the rail, long toes over its sides.
+    const limb = (p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color) => c.copy(D).lerp(G, 0.5 + 0.45 * n.y + 0.12 * Math.sin(p.z * 500) * Math.sin(p.y * 420));
+    for (const s of [-1, 1]) for (const [z, k] of [[0.088, 1], [-0.07, -1]]) {
+      const thick = k > 0 ? 0.0125 : 0.016, knee: V3 = [s * 0.062, 0.043, z - 0.03 * k], foot: V3 = [s * 0.035, -0.005, z + 0.014];
+      g.ball([s * 0.026, 0.045, z], [thick * 1.25, thick * 1.2, thick * 1.5], limb, 10);
+      g.pole({ x: s * 0.028, y: 0.047, z }, { x: knee[0], y: knee[1], z: knee[2] }, thick, thick * 0.68, limb, 9);
+      g.ball(knee, thick * 0.7, limb, 8);
+      g.pole({ x: knee[0], y: knee[1], z: knee[2] }, { x: foot[0], y: foot[1], z: foot[2] }, thick * 0.68, 0.0056, limb, 8);
+      g.ball(foot, [0.0075, 0.0055, 0.011], limb, 8);
+      for (let t = 0; t < 5; t++) {
+        const a = -0.5 + t * 0.42, len = [0.016, 0.024, 0.029, 0.025, 0.015][t];
+        const mid: V3 = [foot[0] + s * Math.sin(a) * len * 0.55, foot[1] - 0.002 - 0.006 * Math.max(0, Math.sin(a)), foot[2] + Math.cos(a) * len * 0.6];
+        const end: V3 = [mid[0] + s * Math.sin(a) * len * 0.3, mid[1] - 0.003 - 0.013 * Math.max(0, Math.sin(a)), mid[2] + Math.cos(a) * len * 0.5];
+        g.pole({ x: foot[0], y: foot[1], z: foot[2] }, { x: mid[0], y: mid[1], z: mid[2] }, 0.0034, 0.0027, 0x2f8a40, 5);
+        g.pole({ x: mid[0], y: mid[1], z: mid[2] }, { x: end[0], y: end[1], z: end[2] }, 0.0026, 0.0006, 0x20331f, 5);
+      }
     }
     const body = new THREE.Mesh(g.build(), mat);
     const h = new Geo();
-    h.loft([[0, 0, -0.02, 0.02, 0.022], [0, 0.004, 0.005, 0.025, 0.026], [0, 0.006, 0.03, 0.024, 0.023], [0, 0.001, 0.055, 0.016, 0.014], [0, -0.003, 0.07, 0.008, 0.007], [0, -0.003, 0.074, 0.001, 0.001]], (_p, n, c) => c.copy(n.y < -0.35 ? B : G).lerp(D, 0.25), 12);
-    h.tris([0, -0.016, -0.015, 0, -0.016, 0.03, 0, -0.05, -0.002], 0x9ad06a); // dewlap
-    for (const s of [-1, 1]) h.ball([s * 0.021, 0.014, 0.028], 0.0072, 0xd9683a, 9), h.ball([s * 0.0255, 0.0145, 0.0295], 0.0036, 0x0b0806, 8), h.ball([s * 0.007, 0.004, 0.069], 0.0024, 0xf0c84a, 6);
-    for (let i = 0; i < 4; i++) h.add(new THREE.ConeGeometry(0.003, 0.022, 4), 0xcfe8b0, { at: [0, 0.034, 0.012 - i * 0.014], turn: [-0.4, 0, 0] });
+    h.loft([[0, -0.002, -0.032, 0.021, 0.024], [0, 0.001, -0.014, 0.0245, 0.0265], [0, 0.005, 0.006, 0.0265, 0.027], [0, 0.007, 0.026, 0.0235, 0.0235], [0, 0.004, 0.044, 0.0185, 0.0175], [0, 0.001, 0.06, 0.0145, 0.0125], [0, -0.002, 0.071, 0.0095, 0.0085], [0, -0.003, 0.077, 0.001, 0.001]],
+      (p, n, c) => {
+        c.copy(D).lerp(G, 0.62 + 0.36 * n.y + 0.12 * Math.sin(p.z * 520) * Math.sin(p.y * 460 + p.x * 300));
+        if (n.y < -0.25) c.lerp(B, Math.min(1, (-0.25 - n.y) * 3));
+      }, 18);
+    // Mouth, ear, nostrils with their yellow rims, heavy brows, and the row of big scales along the jaw.
+    for (const s of [-1, 1]) {
+      h.tube([new THREE.Vector3(0, -0.0045, 0.0772), new THREE.Vector3(s * 0.0098, -0.0045, 0.0705), new THREE.Vector3(s * 0.0149, -0.0035, 0.06), new THREE.Vector3(s * 0.0187, -0.0035, 0.044), new THREE.Vector3(s * 0.0232, -0.0045, 0.026)], 0.0009, 0x123d20, 5, 20);
+      h.ball([s * 0.0248, 0.001, -0.004], [0.0022, 0.0068, 0.0055], 0x2a7a3b, 9);
+      h.ball([s * 0.0072, 0.004, 0.0705], 0.003, 0xf0c84a, 8);
+      h.ball([s * 0.0085, 0.0045, 0.0728], 0.0013, 0x1a120a, 5);
+      h.ball([s * 0.0185, 0.0235, 0.026], [0.0056, 0.0026, 0.0125], limb, 9, [-0.1, 0, 0]);
+      eye(h, s, [0.0222, 0.0145, 0.027], 0.0068, 0x1f6a34, 0xe0702c);
+      for (let i = 0; i < 4; i++) h.ball([s * (0.0238 - i * 0.0012), -0.0115, 0.006 + i * 0.0095], [0.0012, 0.0028 - i * 0.0003, 0.0038], 0x7cc765, 6);
+    }
+    // The dewlap, a soft fold rather than a flap.
+    h.loft([[0, -0.021, -0.024, 0.003, 0.004], [0, -0.031, -0.008, 0.0045, 0.0135], [0, -0.029, 0.01, 0.0042, 0.0115], [0, -0.019, 0.032, 0.002, 0.003]], 0x9ad06a, 10);
+    for (let i = 0; i < 5; i++) h.add(new THREE.ConeGeometry(0.003, 0.024 - Math.abs(i - 2) * 0.002, 4), 0xd9ecba, { at: [0, 0.0375 - Math.max(0, i - 2) * 0.003, 0.01 - i * 0.0115], turn: [-0.45, 0, 0] });
     this.head.add(new THREE.Mesh(h.build(), mat));
     this.head.position.set(0, 0.052, 0.15);
     this.root.add(body, this.head);
@@ -348,9 +452,22 @@ class Crab {
 
   constructor(private spot: () => THREE.Vector3, size: number, shell: number) {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const g = new Geo(), pale = C(0xe9c9a4);
-    g.ball([0, 0.045, 0], [0.052, 0.026, 0.04], (p, n, c) => c.set(shell).lerp(pale, n.y < -0.1 ? 0.75 : 0.12 * Math.sin(p.x * 90)), 14);
-    for (const s of [-1, 1]) g.pole({ x: s * 0.016, y: 0.055, z: 0.035 }, { x: s * 0.019, y: 0.082, z: 0.043 }, 0.003, 0.003, shell, 5), g.ball([s * 0.019, 0.085, 0.043], 0.0058, 0x120c0a, 8);
+    const g = new Geo(), pale = C(0xe9c9a4), dark = C(shell).multiplyScalar(0.55);
+    // A broad shell, widest toward the front and grooved down the back, over a pale underside.
+    g.loft([[0, 0.034, -0.04, 0.012, 0.006], [0, 0.041, -0.033, 0.029, 0.017], [0, 0.046, -0.014, 0.045, 0.0245], [0, 0.048, 0.008, 0.054, 0.0265], [0, 0.047, 0.024, 0.05, 0.022], [0, 0.043, 0.036, 0.036, 0.0135], [0, 0.04, 0.041, 0.02, 0.006]], (p, n, c) => {
+      c.set(shell);
+      if (n.y < -0.05) return void c.lerp(pale, 0.8);
+      const groove = Math.abs(Math.abs(p.x) - 0.017 - 0.25 * Math.abs(p.z)) < 0.004 && p.z < 0.02;
+      c.lerp(groove ? dark : C(0xffc08a), groove ? 0.6 : 0.16 * Math.max(0, n.y) + 0.08 * Math.sin(p.x * 210) * Math.sin(p.z * 260));
+    }, 20);
+    for (const s of [-1, 1]) {
+      g.ball([s * 0.017, 0.053, 0.036], [0.0075, 0.005, 0.005], dark.getHex(), 8);
+      g.pole({ x: s * 0.017, y: 0.052, z: 0.037 }, { x: s * 0.0195, y: 0.069, z: 0.044 }, 0.0032, 0.0027, shell, 7);
+      g.ball([s * 0.0198, 0.073, 0.0452], [0.0054, 0.0066, 0.0054], 0x120c0a, 10);
+      g.ball([s * 0.0218, 0.0762, 0.0492], 0.0012, 0xffffff, 5);
+      g.pole({ x: s * 0.007, y: 0.046, z: 0.041 }, { x: s * 0.012, y: 0.053, z: 0.06 }, 0.0011, 0.0004, dark.getHex(), 4);
+      g.ball([s * 0.005, 0.036, 0.04], [0.006, 0.008, 0.0035], C(shell).multiplyScalar(0.75).getHex(), 8);
+    }
     const body = new THREE.Mesh(g.build(), mat);
     this.root.add(body);
     for (const set of [0, 1]) {
@@ -358,8 +475,11 @@ class Crab {
       for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
         if ((i + (s > 0 ? 1 : 0)) % 2 !== set) continue;
         const z = 0.022 - i * 0.018, f = (1.5 - i) * 0.012;
-        l.pole({ x: s * 0.04, y: 0.042, z }, { x: s * 0.085, y: 0.066, z: z + f }, 0.0062, 0.005, shell, 5);
-        l.pole({ x: s * 0.085, y: 0.066, z: z + f }, { x: s * 0.118, y: 0.002, z: z + f * 1.9 }, 0.005, 0.0018, pale, 5);
+        const hip = { x: s * 0.044, y: 0.04, z }, knee = { x: s * 0.086, y: 0.066, z: z + f }, shin = { x: s * 0.108, y: 0.036, z: z + f * 1.5 }, toe = { x: s * 0.12, y: 0.001, z: z + f * 1.9 };
+        l.pole(hip, knee, 0.0074, 0.0062, shell, 8);
+        l.ball([knee.x, knee.y, knee.z], 0.0064, shell, 7);
+        l.pole(knee, shin, 0.0058, 0.0046, shell, 7);
+        l.pole(shin, toe, 0.0045, 0.0009, (p, _n, c) => c.set(shell).lerp(pale, Math.max(0, Math.min(1, 1.15 - p.y * 40))), 7);
       }
       const m = new THREE.Mesh(l.build(), mat);
       this.legs.push(m);
@@ -367,10 +487,16 @@ class Crab {
     }
     const c = new Geo();
     for (const [s, k] of [[-1, 1.25], [1, 0.85]] as const) {
-      c.pole({ x: s * 0.042, y: 0.042, z: 0.028 }, { x: s * 0.07, y: 0.045, z: 0.055 }, 0.008, 0.009, shell, 6);
-      c.ball([s * 0.056, 0.045, 0.074], [0.016 * k, 0.014 * k, 0.02 * k], 0xf0b27a, 9);
-      c.add(new THREE.ConeGeometry(0.007 * k, 0.034 * k, 6), 0xf6d9b8, { at: [s * 0.05, 0.05, 0.074 + 0.026 * k], turn: [1.4, -s * 0.3, 0] });
-      c.add(new THREE.ConeGeometry(0.005 * k, 0.03 * k, 6), 0xf6d9b8, { at: [s * 0.063, 0.042, 0.074 + 0.025 * k], turn: [1.7, s * 0.1, 0] });
+      const wrist: V3 = [s * 0.079, 0.045, 0.047], palm: V3 = [s * 0.064, 0.044, 0.07];
+      c.pole({ x: s * 0.044, y: 0.042, z: 0.026 }, { x: wrist[0], y: wrist[1], z: wrist[2] }, 0.0085, 0.009, shell, 9);
+      c.ball(wrist, 0.0095, shell, 9);
+      // A swollen palm and two curved fingers that meet at the tips, pale and toothed inside.
+      c.ball(palm, [0.0125 * k, 0.0155 * k, 0.0195 * k], (p, n, q) => q.set(shell).lerp(pale, n.y < 0 ? 0.55 : 0.12), 12, [0, -s * 0.45, 0]);
+      const tip = (y: number, z: number, x = 0): V3 => [palm[0] - s * (x + z * 0.45) * k, palm[1] + y * k, palm[2] + z * k];
+      const finger = (q: V3[], w: number) => c.loft(q.map((a, i): [number, number, number, number, number] => [...a, [w, w * 0.85, w * 0.55, 0.0006][i] * k, [w, w * 0.9, w * 0.6, 0.0006][i] * k]), (p, _n, o) => o.set(shell).lerp(pale, Math.max(0, Math.min(1, (p.z - palm[2] - 0.016 * k) / (0.02 * k)))), 8);
+      finger([tip(-0.005, 0.01), tip(-0.0085, 0.024), tip(-0.007, 0.037), tip(-0.0005, 0.046)], 0.0068);
+      finger([tip(0.0085, 0.01), tip(0.0145, 0.023), tip(0.0125, 0.036), tip(0.0025, 0.0455)], 0.006);
+      for (const z of [0.024, 0.031]) c.ball(tip(-0.0025, z), 0.0016 * k, pale.getHex(), 5);
     }
     this.claws.add(new THREE.Mesh(c.build(), mat));
     this.root.add(this.claws);
@@ -445,7 +571,7 @@ export class Wildlife {
     this.group.add(this.dove.root, this.iguana.root, this.foxes.group, this.frigate.group, this.butterflies.group);
     // Along the top of a timber laid on the right-hand posts for it (see main's rail).
     this.iguana.root.position.set(X, 1.075, 0.02);
-    this.iguana.root.rotation.y = -0.35;
+    this.iguana.root.rotation.y = -0.04; // Along the rail, so its feet are on it.
     this.iguana.root.scale.setScalar(1.35);
     // Two crabs on the deck, keeping to its edges and under things; three in the grass.
     const deck = () => pick(r, [[-0.4, -1.75], [0.7, -1.8], [-1.9, -0.9], [1.95, -0.85], [1.25, 0.2], [-1.25, 0.1], [-1.95, 1.4], [1.9, 1.5], [0.2, 1.65]]);
