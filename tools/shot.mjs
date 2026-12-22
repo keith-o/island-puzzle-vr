@@ -1,6 +1,7 @@
 // Headless Chrome against the dev server, over the DevTools protocol. Loads a page, waits for `window.__ready`, runs an
 // optional script in it, and saves screenshots.
 //   node tools/shot.mjs "/?view=heap" out.png ["js to run first"]
+// Set SITE to look at a published copy instead: SITE=https://name.github.io/repo node tools/shot.mjs ...
 // The script may be async, and may call `await shot('name.png')` for pictures along the way.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -49,7 +50,7 @@ try {
   await send('Runtime.enable');
   await send('Page.enable');
   await send('Runtime.addBinding', { name: '__shot' });
-  await send('Page.navigate', { url: `https://localhost:${process.env.DEV_PORT ?? 5190}${path}` });
+  await send('Page.navigate', { url: `${process.env.SITE ?? 'https://localhost:5190'}${path}` });
   let ready = false;
   for (let i = 0; i < 300 && !ready; i++) { await new Promise((r) => setTimeout(r, 100)); ready = await run('!!window.__ready'); }
   if (!ready) { console.log('never became ready'); failed = true; }
