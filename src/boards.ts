@@ -264,7 +264,7 @@ export class Notice {
     ['Line a piece up with its place,', 'then push it straight in.', 'The clock starts at your first touch.'].forEach((t, i) => c.fillText(t, w / 2, 226 + i * 54));
     const wide = 270, gap = 24, x0 = (w - LEVELS.length * (wide + gap) + gap) / 2;
     this.works.list = LEVELS.map((l, i) => ({
-      x: x0 + i * (wide + gap), y: 386, w: wide, h: 100, label: this.asked === l ? 'Sure?' : `${i + 1} ${l.name}`, kind: l === this.level ? 'main' : 'plain', act: () => this.choose(l),
+      x: x0 + i * (wide + gap), y: 386, w: wide, h: 100, label: this.asked === l ? 'Sure?' : l.name, kind: l === this.level ? 'main' : 'plain', act: () => this.choose(l),
     }));
     this.works.draw();
     c.textAlign = 'center';

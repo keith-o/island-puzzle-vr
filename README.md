@@ -3,9 +3,11 @@
 Big wooden puzzles, standing upright on a platform in a Fijian meadow. Made for Meta Quest headsets, in the browser
 (WebXR). Three.js, Rapier physics, Vite, TypeScript.
 
-1. **Turtle:** 20 pieces, 1.6 m wide.
-2. **Canoe:** 32 pieces, 2.6 m wide.
-3. **Whale:** 36 pieces, no two alike, for a whale-shaped hole in a wall.
+1. 20 pieces, 1.6 m wide.
+2. 32 pieces, 2.6 m wide.
+3. 36 pieces, no two alike, and no square corners.
+
+What they're pictures of is for you to find out.
 
 Choose one on the web page (or add `?puzzle=2` to the address), or on the notice board beside the frame.
 
@@ -47,7 +49,6 @@ check that a time is honest: this is for friends. The board shows each name's be
 | `src/levels.ts` | the puzzles: size, piece count, and the platform round each |
 | `src/tuning.ts` | the feel: weight, how forgiving the slots are |
 | `src/cut.ts`, `src/cut-free.ts` | sawing a board into a grid, or any outline into odd shapes |
-| `src/whale.ts` | the whale's outline |
 | `src/puzzle.ts` | physics, holding, sliding in, seating (no drawing, so the tests run it) |
 | `src/art/` | the pictures |
 | `src/world/` | platform, land and sea, sky, wildlife |

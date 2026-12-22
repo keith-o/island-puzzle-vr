@@ -175,7 +175,7 @@ async function fetchBoard() {
 
 const tabs = LEVELS.map((l, i) => {
   const b = document.createElement('button');
-  b.textContent = `${i + 1} ${l.name}`;
+  b.textContent = l.name;
   b.onclick = () => l !== level && !clock.running && goTo(l);
   document.getElementById('levels')!.append(b);
   return b;

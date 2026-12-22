@@ -9,6 +9,7 @@ import { WHALE, WHALE_SIZE } from './whale';
 export interface Level {
   /** Which leaderboard its times go on. Change it whenever the cut or the picture changes. */
   id: string;
+  /** What players see. It doesn't say what the picture is: finding out is part of the fun. */
   name: string;
   /** A line about it, for the web page. */
   about: string;
@@ -50,20 +51,20 @@ const WIDE = { inner: 0.85, depth: 0.96, length: 2.1, z: 0.72, top: 0.72 };
 
 export const LEVELS: readonly Level[] = [
   {
-    id: 'vonu-20', name: 'Turtle', ...grid(5, 4, 20),
+    id: 'vonu-20', name: 'Puzzle 1', ...grid(5, 4, 20),
     about: 'Twenty heavy wooden pieces, one upright frame.',
     table: { inner: 0.76, depth: 0.96, length: 1.72, z: 0.18, top: 0.72 },
     deck: 2.35, timer: 1.33, notice: { x: -1.62, yaw: 0.72 },
   },
   {
-    id: 'canoe-32', name: 'Canoe', ...grid(8, 4, 32),
-    about: 'Thirty-two pieces in a frame too wide to reach across, and a lot of it sky and sea.',
+    id: 'canoe-32', name: 'Puzzle 2', ...grid(8, 4, 32),
+    about: 'Thirty-two pieces in a frame too wide to reach across.',
     table: WIDE,
     deck: 2.85, timer: 1.81, notice: { x: -2.1, yaw: 0.85 },
   },
   {
-    id: 'whale-36', name: 'Whale',
-    about: 'Thirty-six pieces for a whale-shaped hole in a wall. No two are alike, and there are no square corners to start from.',
+    id: 'whale-36', name: 'Puzzle 3',
+    about: 'Thirty-six pieces, no two alike, and no square corners to start from.',
     count: 36, size: WHALE_SIZE, cell: 0.25, hole: WHALE, sill: 0.42,
     cut: () => cutShape(WHALE, 36, 31)!,
     table: WIDE,
