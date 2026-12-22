@@ -14,7 +14,7 @@ import { Turner } from './turner';
 import { makeWood } from './wood';
 import { wind } from './world/geo';
 import { makeLand } from './world/land';
-import { NOTICE, flare, makePlatform, noticeAt, timerAt } from './world/platform';
+import { NOTICE, beamAt, flare, makePlatform, noticeAt, timerAt } from './world/platform';
 import { HAZE, SUN, makeSky } from './world/sky';
 import { Wildlife } from './world/wildlife';
 
@@ -227,7 +227,7 @@ function build(next: Level) {
   notice.mesh.position.copy(noticeAt(level));
   notice.mesh.rotation.y = level.notice.yaw;
   notice.mesh.updateMatrixWorld();
-  wildlife.arrange(level.deck);
+  wildlife.arrange(level.deck, beamAt(level) + 0.135);
   clock.reset();
   finishedFor = -1;
   tumbling = 0;

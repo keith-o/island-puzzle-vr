@@ -588,11 +588,12 @@ export class Wildlife {
     this.update(0, new THREE.Vector3(), new THREE.Vector3(0, 1.6, 0));
   }
 
-  /** Move everyone who lives on the platform's edges to suit how wide it is now (half its width). */
-  arrange(half: number) {
+  /** Move everyone who lives on the platform to suit how wide it is now (half its width), and where its crossbeam is. */
+  arrange(half: number, beam: number) {
     const by = half - FIRST - this.wider;
     this.wider += by;
     for (const p of this.perches) if (Math.abs(p.x) > 1) p.x += Math.sign(p.x) * by;
+    for (const p of this.perches) if (p.y > 2) p.z = beam;
     this.fliers.forEach((f) => f.settle());
     this.iguana.root.position.x += by;
   }

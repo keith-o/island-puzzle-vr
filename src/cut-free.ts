@@ -68,8 +68,8 @@ function centroid(poly: P2[]): P2 {
   return [x / a, y / a];
 }
 
-/** Saw `shape` into `count` pieces. Null if this seed leaves a piece in two parts, or touching another twice. */
-export function cutShape(shape: P2[], count: number, seed: number, rounds = 9): PieceCut[] | null {
+/** Saw `shape` into `count` pieces. Only edge below `foot` has anything under it to rest on. Null if this seed leaves a piece in two parts, or touching another twice. */
+export function cutShape(shape: P2[], count: number, seed: number, foot = Infinity, rounds = 9): PieceCut[] | null {
   const r = rng(seed);
   const at = spread(shape, count, r, rounds);
   const cells = at.map((_, i) => cellOf(shape, at, i));
@@ -150,7 +150,7 @@ export function cutShape(shape: P2[], count: number, seed: number, rounds = 9): 
       blocks: [...convexParts(simplified(body, 0.006)), ...tabs],
       neighbors: c.flatMap((q, k) => (q.along >= 0 && length(q.p, next(k)) > 0.03 ? [q.along] : [])),
       // How much of the shape's own edge lies under it, level enough to rest on.
-      grounded: c.reduce((s, q, k) => { const dx = next(k)[0] - q.p[0], dy = next(k)[1] - q.p[1]; return s + (q.along < 0 && dx > 0 && Math.abs(dy) < dx * 1.2 ? dx : 0); }, 0) > 0.07,
+      grounded: c.reduce((s, q, k) => { const dx = next(k)[0] - q.p[0], dy = next(k)[1] - q.p[1]; return s + (q.along < 0 && q.p[1] < foot && dx > 0 && Math.abs(dy) < dx * 1.2 ? dx : 0); }, 0) > 0.07,
     };
   });
 }

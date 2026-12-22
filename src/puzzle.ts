@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { convexParts, signedDistance, simplified, type P2, type PieceCut } from './cut';
-import { MARGIN, span, type Level } from './levels';
+import { convexParts, signedDistance, simplified, type PieceCut } from './cut';
+import type { Level } from './levels';
 import { between, rng, shuffled, type Rng } from './rng';
-import { DECK, FEEL, FRAME, THICK } from './tuning';
+import { CRADLE_DEPTH, DECK, FEEL, FRAME, THICK } from './tuning';
 
 /**
  * The puzzle itself: heavy wooden pieces as real rigid bodies, hands that hold them, and the upright frame they slide
@@ -122,17 +122,18 @@ export class Puzzle {
   }
 
   private buildStatics() {
-    const { beam, front } = FRAME, { sill, size, hole, deck, table } = this.level;
-    const depth = T + 0.04, wide = span(this.level);
+    const { beam, front } = FRAME, { sill, size, free, deck, table } = this.level;
+    const depth = T + 0.04;
     // Deck.
     this.box(0, -0.1, (DECK.front + DECK.back) / 2, deck * 2, 0.2, DECK.front - DECK.back);
-    // The frame: uprights to the deck, a sill, a header, and the backboard.
-    const z = front - depth / 2;
-    const top = sill + size.h;
-    for (const s of [-1, 1]) this.box(s * (wide / 2 + beam / 2), 1.2, z, beam, 2.4, depth + 0.05);
-    this.box(0, sill + size.h / 2, front - T - 0.03, wide, size.h, 0.05);
-    if (hole) this.wall(hole, z, depth + 0.05);
-    else for (const y of [sill - beam / 2, top + beam / 2]) this.box(0, y, z, wide, beam, depth + 0.05);
+    if (free) this.cradle();
+    else {
+      // The frame: uprights to the deck, a sill, a header, and the backboard.
+      const z = front - depth / 2, top = sill + size.h;
+      for (const s of [-1, 1]) this.box(s * (size.w / 2 + beam / 2), 1.2, z, beam, 2.4, depth + 0.05);
+      this.box(0, sill + size.h / 2, front - T - 0.03, size.w, size.h, 0.05);
+      for (const y of [sill - beam / 2, top + beam / 2]) this.box(0, y, z, size.w, beam, depth + 0.05);
+    }
     // Two tables, each with a low rim.
     for (const s of [-1, 1]) {
       const x = s * (table.inner + table.depth / 2);
@@ -144,11 +145,11 @@ export class Puzzle {
     }
   }
 
-  /** The planking round an opening of some other shape. */
-  private wall(hole: P2[], z: number, depth: number) {
-    const { w, h } = this.level.size, m = MARGIN;
-    for (const part of convexParts([[-m, -m], [w + m, -m], [w + m, h + m], [-m, h + m]], [simplified(hole, 0.005)])) {
-      const pts = part.flatMap(([x, y]) => [-1, 1].flatMap((s) => [x - w / 2, this.level.sill + y, z + (s * depth) / 2]));
+  /** What a free-standing puzzle is built up from. */
+  private cradle() {
+    const { size, sill, free } = this.level;
+    for (const part of convexParts(simplified(free!.cradle, 0.002))) {
+      const pts = part.flatMap(([x, y]) => [-1, 1].flatMap((s) => [x - size.w / 2, sill + y, FRAME.front - T / 2 + (s * CRADLE_DEPTH) / 2]));
       const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(pts));
       if (desc) this.world.createCollider(desc.setFriction(0.8));
     }
@@ -234,6 +235,9 @@ export class Puzzle {
       astray.forEach((p) => this.tipOnTop(p));
       for (let t = 0; t < 1.2; t += 1 / 60) this.update(1 / 60, []);
     }
+    // One may still be rocking on another: give it a moment more.
+    const rocking = () => this.pieces.some((p) => v1.copy(p.body.linvel()).length() > 0.03);
+    for (let t = 0; t < 3 && rocking(); t += 1 / 60) this.update(1 / 60, []);
     this.events = events;
   }
 
@@ -434,7 +438,7 @@ export class Puzzle {
       while (p.holds.length) this.letGo(p, p.holds[0]);
       return;
     }
-    if (p.wait === 0 && (this.fits(p) || this.jammed(p, pos, quat)) && !this.blocked(p)) return this.enter(p, pos.z);
+    if (p.wait === 0 && (this.fits(p) || this.jammed(p, pos, quat)) && this.findable(p) && !this.blocked(p)) return this.enter(p, pos.z);
 
     // Drive it by velocity, not by placing it, so whatever it runs into can stop it.
     // It trails a slow hand heavily, but a quick reach pulls it along rather than leaving it behind.
@@ -451,6 +455,16 @@ export class Puzzle {
     p.body.setAngvel(w, true);
   }
 
+  /** With no frame, a place in mid-air mustn't give itself away: there has to be something next to it to build on. */
+  private findable(p: Piece) {
+    return !this.level.free || this.supported(p);
+  }
+
+  /** How far past home a piece is still caught. With no backboard to stop it, it's easily pushed right through. */
+  private get beyond() {
+    return this.level.free ? FEEL.beyond : 0.02;
+  }
+
   /**
    * Is it square enough to its own place for the opening to have it? In front of the mouth, or anywhere on the way in:
    * a piece shoved in crooked is caught the moment it's straightened, however deep it already is.
@@ -459,7 +473,7 @@ export class Puzzle {
     this.slotAt(p, 0, v1);
     const gap = p.pos.z - v1.z;
     return (
-      gap < FEEL.fitGap && gap > -T - 0.02 &&
+      gap < FEEL.fitGap && gap > -T - this.beyond &&
       Math.hypot(p.pos.x - v1.x, p.pos.y - v1.y) < FEEL.fitOffset &&
       p.quat.angleTo(IDENTITY) < FEEL.fitAngle
     );
@@ -472,7 +486,7 @@ export class Puzzle {
   private jammed(p: Piece, pos: THREE.Vector3, quat: THREE.Quaternion) {
     this.slotAt(p, 0, v1);
     return (
-      p.pos.z < v1.z + 0.01 && p.pos.z > v1.z - T - 0.02 &&
+      p.pos.z < v1.z + 0.01 && p.pos.z > v1.z - T - this.beyond &&
       Math.hypot(p.pos.x - v1.x, p.pos.y - v1.y) < FEEL.fitOffset * 1.3 && Math.hypot(pos.x - v1.x, pos.y - v1.y) < FEEL.fitOffset &&
       quat.angleTo(IDENTITY) < FEEL.fitAngle * 0.7 && p.quat.angleTo(IDENTITY) < 0.9
     );
@@ -497,7 +511,8 @@ export class Puzzle {
     p.slideSpeed = 0;
     this.slotAt(p, p.depth, v1);
     p.off.copy(p.pos).sub(v1);
-    p.off.z = 0;
+    // Pushed through and out behind, it comes back as if it had met a board there.
+    p.off.z = Math.min(0, p.off.z);
     p.offTurn.copy(p.quat);
     p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     this.rebase(p);
@@ -558,7 +573,7 @@ export class Puzzle {
     p.quat.copy(p.offTurn);
     p.body.setNextKinematicTranslation(p.pos);
     p.body.setNextKinematicRotation(p.quat);
-    if (firm && p.depth >= T - FEEL.snap) this.seat(p);
+    if (firm && p.depth >= T - FEEL.snap && p.off.z > -0.004) this.seat(p);
   }
 
   private seat(p: Piece) {

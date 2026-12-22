@@ -5,7 +5,7 @@ Big wooden puzzles, standing upright on a platform in a Fijian meadow. Made for 
 
 1. 20 pieces, 1.6 m wide.
 2. 32 pieces, 2.6 m wide.
-3. 36 pieces, no two alike, and no square corners.
+3. 36 pieces, no two alike, and no frame: they stand free in a cradle.
 
 What they're pictures of is for you to find out.
 
@@ -16,7 +16,7 @@ Choose one on the web page (or add `?puzzle=2` to the address), or on the notice
 - **Pick up** a piece with grip or trigger, or by closing your bare hand. Use both hands to turn it more steadily.
 - **Line it up** square in front of its place. The opening catches it with a tick, and it can then only slide in and out.
 - **Push it straight in** until it thunks. Let go once it's well started and it glides the rest of the way.
-- Pieces need something to hang on: the edge of the opening below, or a neighbor already in.
+- Pieces need something to hang on: the edge of the opening (or the cradle) below, or a neighbor already in.
 - The clock starts at your first touch and stops when the last piece seats. It runs on real time, headset on or off.
 - Left stick walks and right stick turns. If you play sitting down you're raised to reach the top row, and dropped pieces
   come back to the table.

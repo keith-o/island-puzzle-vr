@@ -1,14 +1,16 @@
-import { WHALE, WHALE_SIZE } from '../whale';
-import { CREAM, DEEP, INK, OCHRE, RED, SAND, SKY, TEAL, LEAF, UNITS, paint, poly, weather, type Ctx } from './kit';
+import type { P2 } from '../cut';
+import { LEAP, LIFT, SCALE, WHALE, WHALE_SIZE } from '../whale';
+import { CREAM, DEEP, INK, OCHRE, RED, SAND, SKY, TEAL, LEAF, UNITS, paint, poly, wave, weather, type Ctx } from './kit';
 
 /**
  * The third picture, an original: the whale itself, its hide printed like barkcloth. The bands run nose to tail along its
- * body, and change pattern on the way, so there's something to go by on every piece, but no border and no horizon.
+ * body, and change pattern on the way, so there's something to go by on every piece. Under it a heavy sea breaks to both
+ * sides, and runs right to the sawn edge.
  */
 type P = [number, number];
-const S = 1.07 * UNITS, H0 = WHALE_SIZE.h * UNITS;
+const S = SCALE * UNITS, H0 = WHALE_SIZE.h * UNITS;
 /** From the outline's own drawing units (see src/whale.ts) to the picture's. */
-const X = (x: number, y: number): P => [x * S, H0 - y * S];
+const X = (x: number, y: number): P => [x * S, H0 - (y + LIFT) * S];
 
 // The body without its fin and flukes: belly and back, level with each other from nose to tail.
 const BELLY: P[] = [[0.02, 0.62], [0.09, 0.44], [0.3, 0.32], [0.58, 0.26], [0.86, 0.25], [1.2, 0.31], [1.5, 0.35], [1.8, 0.42], [2.06, 0.55], [2.22, 0.7], [2.33, 0.83]];
@@ -195,8 +197,101 @@ function limb(c: Ctx, lead: P[], trail: P[], tones: string[], marks: string[], v
   stroke(c, Array.from({ length: 21 }, (_, i) => at(i / 20, 0.02)), vein, 13);
 }
 
-/** 3840 by 1856 units. */
+/** A comber: a big curl of water breaking over to one side (`k` < 0 for left), with foam along its lip. */
+function comber(c: Ctx, [x, y]: P, k: number, tall: number, fill: string, inner: string) {
+  c.save();
+  c.translate(x, y);
+  c.scale(k, Math.abs(k) * tall);
+  c.beginPath();
+  c.moveTo(-420, 420);
+  c.bezierCurveTo(-330, 60, -170, -190, 70, -200);
+  c.bezierCurveTo(230, -200, 320, -90, 290, 30);
+  c.bezierCurveTo(250, -50, 160, -70, 110, -10);
+  c.bezierCurveTo(40, 80, 90, 260, 260, 420);
+  c.closePath();
+  paint(c, fill, 11);
+  // Lines of the water drawn up its back.
+  c.lineCap = 'round';
+  for (const [i, tone] of [CREAM, inner, CREAM].entries()) {
+    c.beginPath();
+    c.moveTo(-300 + i * 105, 400);
+    c.bezierCurveTo(-230 + i * 90, 130, -120 + i * 60, -60 + i * 34, 40 + i * 14, -105 + i * 36);
+    c.strokeStyle = tone;
+    c.lineWidth = 24 - i * 4;
+    c.stroke();
+  }
+  // Foam: a scalloped lip.
+  for (const [fx, fy, r] of [[-60, -178, 44], [20, -206, 52], [110, -206, 56], [200, -172, 56], [268, -104, 50], [296, -20, 40]]) {
+    c.beginPath();
+    c.arc(fx, fy, r, 0, 7);
+    paint(c, CREAM, 9);
+  }
+  c.beginPath();
+  c.moveTo(-70, -165);
+  c.bezierCurveTo(60, -205, 230, -170, 282, -30);
+  c.strokeStyle = CREAM;
+  c.lineWidth = 58;
+  c.stroke();
+  c.strokeStyle = SKY;
+  c.lineWidth = 12;
+  c.stroke();
+  c.restore();
+}
+
+/** The sea it comes out of. */
+function sea(c: Ctx, W: number, H: number) {
+  c.fillStyle = TEAL;
+  c.fillRect(0, 0, W, H);
+  // Swells behind, close under its belly.
+  c.save();
+  c.translate(0, 200);
+  wave(c, H - 1130, 80, 9, 40, SKY, CREAM, W);
+  wave(c, H - 980, 90, 7, 150, TEAL, CREAM, W);
+  wave(c, H - 790, 84, 8, 20, SKY, TEAL, W);
+  wave(c, H - 610, 84, 7, 210, DEEP, SKY, W);
+  c.restore();
+  // Combers thrown up on each side as it breaks out, and smaller ones between.
+  comber(c, X(0.42, 0.13), -0.9, 1, SKY, TEAL);
+  comber(c, X(2.24, 0.2), 0.95, 1.05, SKY, TEAL);
+  comber(c, X(1.62, 0.12), 0.72, 1.1, TEAL, OCHRE);
+  comber(c, X(0.86, 0.0), -0.66, 1, DEEP, SKY);
+  comber(c, X(2.05, -0.02), 0.6, 0.9, DEEP, OCHRE);
+  comber(c, X(1.2, -0.08), 0.55, 0.9, SKY, DEEP);
+  // The nearest swell, along the foot.
+  c.save();
+  c.translate(0, 200);
+  wave(c, H - 330, 62, 11, 70, TEAL, CREAM, W);
+  c.restore();
+  c.fillStyle = DEEP;
+  c.fillRect(0, H - 60, W, 60);
+  fish(c, X(0.68, -0.105), 0.62, OCHRE);
+  fish(c, X(1.42, -0.145), -0.6, RED);
+  fish(c, X(1.86, -0.1), 0.62, CREAM);
+  // Foam flung off the points of the breaking crests.
+  for (const [x, y, r] of [[0.06, 0.25, 60], [0.14, 0.27, 48], [0.07, 0.02, 58], [0.15, 0.0, 46], [2.58, 0.17, 60], [2.49, 0.15, 50], [2.54, 0.43, 62], [2.45, 0.41, 52], [2.37, 0.42, 42]]) {
+    c.beginPath();
+    c.arc(...X(x, y), r, 0, 7);
+    paint(c, CREAM, 9);
+  }
+  // Spray.
+  for (const [x, y, r] of [[0.6, 0.2, 17], [0.7, 0.13, 11], [0.24, 0.27, 14], [1.42, 0.24, 15], [1.5, 0.17, 10], [1.94, 0.36, 16], [2.02, 0.28, 11], [2.3, 0.37, 13], [1.74, 0.31, 12]]) {
+    c.beginPath();
+    c.arc(...X(x, y), r, 0, 7);
+    paint(c, CREAM, 6);
+  }
+}
+
+/** 3840 by 2163 units. */
 export function drawWhale(c: Ctx, W: number, H: number, wood: HTMLCanvasElement) {
+  const ring = (line: P2[]) => {
+    const e = line.map(([x, y]): P => [x * UNITS, H0 - y * UNITS]);
+    return [...e, e[0], e[1]];
+  };
+  sea(c, W, H);
+  const whale = ring(WHALE), edge = ring(LEAP);
+  c.save();
+  poly(c, whale);
+  c.clip();
   body(c, W, H);
   // Flukes: one red, one ochre, meeting at a dark seam.
   limb(c, [[2.13, 1.0], [2.09, 1.16], [2.05, 1.28], [2.0, 1.36]], [[2.4, 1.03], [2.42, 1.19], [2.33, 1.3], [2.1, 1.37]], [RED, CREAM, RED, OCHRE], [CREAM, INK, OCHRE], INK);
@@ -211,60 +306,12 @@ export function drawWhale(c: Ctx, W: number, H: number, wood: HTMLCanvasElement)
   stroke(c, root, INK, 28);
   stroke(c, root, OCHRE, 11);
 
-  // Its outline, in cream and ink, so an edge piece looks like one.
-  const edge = WHALE.map(([x, y]): P => [x * UNITS, H0 - y * UNITS]);
-  edge.push(edge[0], edge[1]);
+  stroke(c, whale, CREAM, 56);
+  c.restore();
+  stroke(c, whale, INK, 20);
+  // The sawn edge, in cream and ink, so an edge piece looks like one.
   stroke(c, edge, INK, 78);
   stroke(c, edge, CREAM, 60);
   stroke(c, edge, INK, 24);
-  weather(c, W, H, wood, 1500);
-}
-
-/** The timber round it, painted: planks, with the night above and the sea below. `pad` is the wood beyond the picture. */
-export function drawWall(c: Ctx, w: number, h: number, wood: HTMLCanvasElement, pad: number) {
-  const W = (WHALE_SIZE.w + 2 * pad) * UNITS, H = (WHALE_SIZE.h + 2 * pad) * UNITS, off = pad * UNITS;
-  c.save();
-  c.scale(w / W, h / H);
-  const planks = 8, tall = H / planks, tones = ['#a5815a', '#957250', '#ab8860', '#9b7853', '#8f6d4b'];
-  for (let i = 0; i < planks; i++) {
-    c.fillStyle = tones[(i * 3) % 5];
-    c.fillRect(0, i * tall, W, tall);
-  }
-  // Stars and birds burned into the upper boards, swells into the lower.
-  const burnt = 'rgba(52, 28, 12, 0.62)';
-  c.fillStyle = burnt;
-  for (const [x, y, r, n] of [[250, 210, 58, 8], [520, 420, 30, 4], [150, 560, 34, 5], [700, 160, 32, 5], [2660, 200, 34, 4], [2480, 380, 0, 4], [3890, 260, 60, 8], [3560, 150, 30, 5], [3930, 620, 32, 4], [3700, 1010, 30, 5]]) {
-    c.beginPath();
-    for (let i = 0; i < n * 2; i++) {
-      const a = (i / n) * Math.PI - Math.PI / 2, k = i % 2 ? r * 0.36 : r;
-      c.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
-    }
-    c.fill();
-  }
-  c.strokeStyle = burnt;
-  c.lineWidth = 15;
-  c.lineCap = 'round';
-  for (const [y, shift] of [[H - 250, 0], [H - 165, 90], [H - 80, 30]])
-    for (let i = -1; i < W / 230 + 1; i++) {
-      const x = i * 230 + shift;
-      c.beginPath();
-      c.moveTo(x, y);
-      c.bezierCurveTo(x + 80, y, x + 96, y - 74, x + 172, y - 58);
-      c.bezierCurveTo(x + 214, y - 46, x + 196, y - 8, x + 166, y - 24);
-      c.stroke();
-    }
-  // A worn painted line follows the opening.
-  const edge = WHALE.map(([x, y]): P => [off + x * UNITS, H - off - y * UNITS]);
-  edge.push(edge[0], edge[1]);
-  stroke(c, edge, RED, 96);
-  stroke(c, edge, CREAM, 62);
-  stroke(c, edge, INK, 22);
-  for (let i = 1; i < planks; i++) {
-    c.fillStyle = 'rgba(24, 12, 6, 0.8)';
-    c.fillRect(0, i * tall - 4, W, 8);
-    c.fillStyle = 'rgba(255, 226, 176, 0.18)';
-    c.fillRect(0, i * tall + 4, W, 5);
-  }
   weather(c, W, H, wood, 1700);
-  c.restore();
 }

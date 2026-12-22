@@ -1,8 +1,8 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { between, rng } from '../rng';
-import { drawWall } from '../art/whale';
-import { MARGIN, span, type Level } from '../levels';
-import { DECK, FRAME, THICK } from '../tuning';
+import type { Level } from '../levels';
+import { CRADLE_DEPTH, DECK, FRAME, THICK } from '../tuning';
 import type { Wood } from '../wood';
 import { Geo, wind } from './geo';
 
@@ -11,7 +11,10 @@ export const timerAt = (l: Level) => new THREE.Vector3(l.timer, 0.98, -1.3);
 export const NOTICE = { w: 0.92, h: 1.15 };
 export const noticeAt = (l: Level) => new THREE.Vector3(l.notice.x, 1.5, -1.36);
 
-const BEAM = 0x9a7650, DARK = 0x6d5038, DECKING = 0xbd9a6c, ROPE = 0xc9ac78;
+const BEAM = 0x9a7650, DARK = 0x6d5038, DECKING = 0xbd9a6c, ROPE = 0xc9ac78, STAIN = 0xc8713a;
+
+/** The middle of the posts and crossbeam: the puzzle's own frame, or for one that stands free, a gateway well behind it. */
+export const beamAt = (l: Level) => (l.free ? DECK.back + 0.12 : FRAME.front - (THICK + 0.09) / 2);
 
 /** The raised platform and everything built on it that never moves: one mesh, one draw. */
 export function makePlatform(level: Level, wood: Wood) {
@@ -55,21 +58,32 @@ export function makePlatform(level: Level, wood: Wood) {
   // A driftwood rail along the right side, for basking on.
   g.tube([new THREE.Vector3(X - 0.07, 1.03, -0.72), new THREE.Vector3(X - 0.09, 1.035, -0.2), new THREE.Vector3(X - 0.07, 1.03, 0.3), new THREE.Vector3(X - 0.09, 1.03, 0.92)], 0.045, 0xb9a486, 9, 20);
 
-  // The puzzle's frame: heavy squared timber, a planked back, and struts behind to hold it up.
-  const { beam, front: fz } = FRAME, { sill, size } = level, wide = span(level), T = THICK;
-  const depth = T + 0.09, cz = fz - depth / 2, top = sill + size.h;
+  // The puzzle's frame: heavy squared timber, a planked back, and struts behind to hold it up. One that stands free has a
+  // cradle instead, and the posts and crossbeam are a gateway at the back of the platform.
+  const { beam, front: fz } = FRAME, { sill, size, free } = level, wide = free ? size.w + 1.1 : size.w, T = THICK;
+  const depth = T + 0.09, cz = beamAt(level), top = sill + size.h;
   for (const s of [-1, 1]) {
     const x = s * (wide / 2 + beam / 2);
     g.board(beam, 2.62, depth, BEAM, { at: [x, 1.31, cz] }, r, 0.06);
-    g.board(0.1, 0.1, 1.5, DARK, { at: [x, 0.62, cz - 0.55], turn: [1.05, 0, 0] }, r);
-    g.board(beam + 0.16, 0.12, 0.75, DARK, { at: [x, 0.06, cz - 0.1] }, r);
+    if (!free) g.board(0.1, 0.1, 1.5, DARK, { at: [x, 0.62, cz - 0.55], turn: [1.05, 0, 0] }, r);
+    g.board(beam + 0.16, 0.12, free ? 0.32 : 0.75, DARK, { at: [x, 0.06, free ? cz + 0.04 : cz - 0.1] }, r);
   }
-  if (!level.hole) for (const y of [sill - beam / 2, top + beam / 2]) g.board(wide, beam, depth, BEAM, { at: [0, y, cz] }, r, 0.06);
-  const planks = 8;
-  for (let i = 0; i < planks; i++) g.board(wide, size.h / planks - 0.004, 0.03, 0x584230, { at: [0, sill + ((i + 0.5) * size.h) / planks, fz - T - 0.016] }, r, 0.1);
-  g.board(wide + 0.1, size.h + 0.1, 0.012, 0x2c2018, { at: [0, sill + size.h / 2, fz - T - 0.038] }, r, 0);
-  // Dark, so the empty opening reads as a hole; and pegs in the joints.
-  if (!level.hole) for (const s of [-1, 1]) for (const y of [sill - beam / 2, top + beam / 2]) for (const q of [-0.03, 0.03]) g.add(new THREE.CylinderGeometry(0.013, 0.013, 0.02, 8), DARK, { at: [s * (wide / 2 + beam / 2) + q, y + q, fz + 0.004], turn: [Math.PI / 2, 0, 0] });
+  if (free) {
+    // Splayed feet, and bearers across the deck to keep it from tipping.
+    const z = fz - T / 2;
+    for (const s of [-1, 1]) {
+      const x = s * 0.62 - 0.15;
+      g.board(0.42, 0.13, CRADLE_DEPTH - 0.05, STAIN, { at: [x + s * 0.1, 0.1, z], turn: [0, 0, -s * 0.22] }, r, 0.05);
+      g.board(0.2, 0.07, 0.62, DARK, { at: [x + s * 0.22, 0.035, z - 0.06] }, r);
+    }
+  } else {
+    for (const y of [sill - beam / 2, top + beam / 2]) g.board(wide, beam, depth, BEAM, { at: [0, y, cz] }, r, 0.06);
+    const planks = 8;
+    for (let i = 0; i < planks; i++) g.board(wide, size.h / planks - 0.004, 0.03, 0x584230, { at: [0, sill + ((i + 0.5) * size.h) / planks, fz - T - 0.016] }, r, 0.1);
+    g.board(wide + 0.1, size.h + 0.1, 0.012, 0x2c2018, { at: [0, sill + size.h / 2, fz - T - 0.038] }, r, 0);
+    // Dark, so the empty opening reads as a hole; and pegs in the joints.
+    for (const s of [-1, 1]) for (const y of [sill - beam / 2, top + beam / 2]) for (const q of [-0.03, 0.03]) g.add(new THREE.CylinderGeometry(0.013, 0.013, 0.02, 8), DARK, { at: [s * (wide / 2 + beam / 2) + q, y + q, fz + 0.004], turn: [Math.PI / 2, 0, 0] });
+  }
   // Crossbeam and its lashings.
   const reach = wide / 2 + 0.62;
   g.pole({ x: -reach, y: 2.42, z: cz + 0.13 }, { x: reach, y: 2.42, z: cz + 0.13 }, 0.062, 0.055, DARK, 10);
@@ -117,31 +131,21 @@ export function makePlatform(level: Level, wood: Wood) {
   mesh.castShadow = mesh.receiveShadow = true;
   const group = new THREE.Group();
   group.add(mesh, bunting(cz + 0.13, wide), ...flames(lights));
-  if (level.hole) group.add(wall(level, wood, depth));
+  if (free) group.add(cradle(level, wood));
   return group;
 }
 
-/** The painted planking round an opening that isn't a rectangle. */
-function wall(level: Level, wood: Wood, depth: number) {
-  const { w, h } = level.size, m = MARGIN;
-  const shape = new THREE.Shape([[-m, -m], [w + m, -m], [w + m, h + m], [-m, h + m]].map(([x, y]) => new THREE.Vector2(x, y)));
-  shape.holes.push(new THREE.Path(level.hole!.map(([x, y]) => new THREE.Vector2(x, y))));
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
-  // The faces come first, and are painted; the sawn sides are bare wood.
-  const pos = g.getAttribute('position'), uv = g.getAttribute('uv') as THREE.BufferAttribute, faces = g.groups[0].count;
-  for (let i = 0; i < faces; i++) uv.setXY(i, (pos.getX(i) + m) / (w + 2 * m), (pos.getY(i) + m) / (h + 2 * m));
-  g.translate(-w / 2, level.sill, FRAME.front - depth);
-  const c = document.createElement('canvas');
-  c.width = 2560;
-  c.height = 1336;
-  drawWall(c.getContext('2d')!, c.width, c.height, wood.canvas, m);
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  const mesh = new THREE.Mesh(g, [new THREE.MeshStandardMaterial({ map, roughness: 0.85 }), new THREE.MeshStandardMaterial({ map: wood.map, color: 0x8a6846, roughness: 0.9 })]);
+/** Stained timber, bowed to take the foot of a puzzle that stands free, with a horn at each end. */
+function cradle({ size, sill, free }: Level, wood: Wood) {
+  const bevel = 0.008, d = CRADLE_DEPTH - 2 * bevel;
+  let g: THREE.BufferGeometry = new THREE.ExtrudeGeometry(new THREE.Shape(free!.cradle.map(([x, y]) => new THREE.Vector2(x, y))), { depth: d, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2 });
+  g.translate(-size.w / 2, sill, FRAME.front - THICK / 2 - d / 2);
+  g = toCreasedNormals(g, 0.6);
+  // The grain runs along it, on every side.
+  const pos = g.getAttribute('position'), nor = g.getAttribute('normal'), uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) * 0.8, (Math.abs(nor.getZ(i)) > 0.5 ? pos.getY(i) : pos.getZ(i)) * 1.6);
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normal, color: STAIN, roughness: 0.7 }));
   mesh.castShadow = mesh.receiveShadow = true;
-  // Its own picture goes when it does; the wood is everyone's.
-  g.addEventListener('dispose', () => map.dispose());
   return mesh;
 }
 

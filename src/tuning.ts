@@ -7,6 +7,8 @@ export const THICK = 0.1;
 
 /** The plane of the frame's mouth, and how stout its timbers are. */
 export const FRAME = { front: -1.15, beam: 0.13 } as const;
+/** How deep the cradle under a free-standing puzzle is, front to back. */
+export const CRADLE_DEPTH = 0.24;
 
 /** The platform, but for its width, which goes with the puzzle (levels.ts). */
 export const DECK = { back: -2.05, front: 1.95, ground: -0.95 } as const;
@@ -29,6 +31,8 @@ export const FEEL = {
   fitOffset: 0.055,
   fitAngle: 0.34,
   fitGap: 0.05,
+  /** With no backboard, how far past home it can be pushed and still be caught. */
+  beyond: 0.14,
   /** Seconds for the piece to square itself up once the opening has it. */
   square: 0.05,
   /** Fastest it slides, and how it trails the push. */

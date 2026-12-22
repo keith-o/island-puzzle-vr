@@ -13,7 +13,7 @@ describe.each(LEVELS)('the cut of $id', (level) => {
   it('has as many pieces as it says', () => expect(pieces).toHaveLength(level.count));
 
   it('covers the whole opening with nothing left over', () => {
-    const all = level.hole ? area(level.hole) : level.size.w * level.size.h;
+    const all = level.free ? area(level.free.outline) : level.size.w * level.size.h;
     expect(pieces.reduce((s, p) => s + area(p.outline), 0)).toBeCloseTo(all, 6);
     for (const p of pieces) expect(area(p.outline)).toBeGreaterThan((all / level.count) * 0.6);
   });
